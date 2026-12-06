@@ -1,0 +1,137 @@
+erDiagram
+  MunicipalEntities ||--o{ Users : "employs staff"
+  MunicipalEntities ||--o{ OutdoorGyms : manages
+  MunicipalEntities ||--o{ MunicipalSubscriptions : purchases
+  SubscriptionPlans ||--o{ MunicipalSubscriptions : "is chosen in"
+  MunicipalSubscriptions ||--o{ Payments : generates
+  OutdoorGyms ||--o{ EquipmentInventory : contains
+  EquipmentTypes ||--o{ EquipmentInventory : "stocked as"
+  Users ||--o{ Reviews : writes
+  OutdoorGyms ||--o{ Reviews : receives
+  Users ||--o{ MaintenanceRequests : submits
+  OutdoorGyms ||--o{ MaintenanceRequests : receives
+  EquipmentTypes |o--o{ MaintenanceRequests : "concerns (optional)"
+  MaintenanceRequests ||--o{ MaintenanceUpdates : "status history"
+  Users ||--o{ MaintenanceUpdates : "changes status"
+  Users ||--o{ Checkins : records
+  OutdoorGyms ||--o{ Checkins : receives
+
+  MunicipalEntities {
+    INT entity_id PK
+    VARCHAR(150) entity_name
+    VARCHAR(255) contact_email
+    VARCHAR(30) contact_phone
+    VARCHAR(255) address
+    BOOLEAN is_active
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  SubscriptionPlans {
+    INT plan_id PK
+    VARCHAR(100) plan_name UK
+    DECIMAL(10_2) monthly_price
+    TEXT description
+    BOOLEAN is_active
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  Users {
+    INT user_id PK
+    INT entity_id FK "NULL unless Staff"
+    VARCHAR(255) email UK
+    VARCHAR(255) password_hash
+    VARCHAR(100) first_name
+    VARCHAR(100) last_name
+    VARCHAR(20) role "Member, Staff, Admin"
+    BOOLEAN is_active
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  OutdoorGyms {
+    INT gym_id PK
+    INT entity_id FK
+    VARCHAR(150) gym_name
+    VARCHAR(255) address
+    DECIMAL(9_6) latitude
+    DECIMAL(9_6) longitude
+    TEXT accessibility_info
+    VARCHAR(500) image_url
+    BOOLEAN is_active
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  EquipmentTypes {
+    INT equipment_type_id PK
+    VARCHAR(150) equipment_name UK
+    TEXT description
+    VARCHAR(500) image_url
+    BOOLEAN is_active
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  EquipmentInventory {
+    INT gym_id PK, FK
+    INT equipment_type_id PK, FK
+    INT quantity
+    VARCHAR(30) condition_status
+    TIMESTAMP last_updated
+  }
+  Reviews {
+    INT review_id PK
+    INT user_id FK "UK with gym_id"
+    INT gym_id FK "UK with user_id"
+    INT rating "1 to 5"
+    TEXT comment
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  MaintenanceRequests {
+    INT request_id PK
+    INT gym_id FK
+    INT user_id FK
+    INT equipment_type_id FK "optional"
+    TEXT description
+    VARCHAR(30) request_status
+    TEXT status_notes
+    TIMESTAMP submitted_at
+    TIMESTAMP updated_at
+    TIMESTAMP resolved_at
+  }
+  MaintenanceUpdates {
+    INT update_id PK
+    INT request_id FK
+    INT user_id FK
+    VARCHAR(30) previous_status
+    VARCHAR(30) new_status
+    TEXT status_notes
+    TIMESTAMP created_at
+  }
+  MunicipalSubscriptions {
+    INT subscription_id PK
+    INT entity_id FK
+    INT plan_id FK
+    DECIMAL(10_2) monthly_price "price at purchase"
+    DATE start_date
+    DATE end_date
+    VARCHAR(30) subscription_status
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  Payments {
+    INT payment_id PK
+    INT subscription_id FK
+    DECIMAL(10_2) amount
+    CHAR(3) currency
+    TIMESTAMP payment_date
+    VARCHAR(30) payment_status
+    VARCHAR(255) transaction_reference UK
+    DATE billing_period_start
+    DATE billing_period_end
+    TIMESTAMP created_at
+  }
+  Checkins {
+    INT checkin_id PK
+    INT user_id FK
+    INT gym_id FK
+    TIMESTAMP checked_in_at
+  }
