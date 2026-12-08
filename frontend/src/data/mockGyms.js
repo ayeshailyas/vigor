@@ -1,0 +1,32 @@
+export const mockGyms = [
+  {
+    gym_id: 1,
+    entity_id: 1,
+    gym_name: "Manhattan Outdoor Fitness",
+    address: "Manhattan, NY",
+    latitude: 40.785091,
+    longitude: -73.968285,
+    accessibility_info: "Wheelchair accessible",
+    created_at: "2026-12-01T10:00:00Z",
+  },
+  {
+    gym_id: 2,
+    entity_id: 1,
+    gym_name: "Brooklyn Fitness Park",
+    address: "Brooklyn, NY",
+    latitude: 40.660204,
+    longitude: -73.968956,
+    accessibility_info: "Paved pathways available",
+    created_at: "2026-12-01T10:00:00Z",
+  },
+  {
+    gym_id: 3,
+    entity_id: 1,
+    gym_name: "Queens Outdoor Workout Area",
+    address: "Queens, NY",
+    latitude: 40.746389,
+    longitude: -73.845833,
+    accessibility_info: "Accessibility information unavailable",
+    created_at: "2026-12-01T10:00:00Z",
+  },
+];
