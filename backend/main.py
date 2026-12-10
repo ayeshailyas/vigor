@@ -1,6 +1,7 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
+from auth import create_access_token, hash_password, require_roles, verify_password
 from db import get_connection
 
 app = FastAPI(title="Vigor API")
@@ -16,9 +17,118 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+#~~~~~~~~#
+# HEALTH #
+#~~~~~~~~#
+
 @app.get("/api/health")
 def health_check():
     return {"status": "ok"}
+
+#~~~~~~~~~~~~~~~~#
+# AUTHENTICATION #
+#~~~~~~~~~~~~~~~~#
+
+@app.post("/api/auth/register", status_code=201)
+def register(body: dict):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+
+    if not all([email, password, first_name, last_name]):
+        raise HTTPException(
+            status_code=400,
+            detail="email, password, first_name, and last_name are required",
+        )
+
+    password_hash = hash_password(password)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Users (email, password_hash, first_name, last_name, role)
+            VALUES (%s, %s, %s, %s, 'Member')
+            """,
+            (email, password_hash, first_name, last_name),
+        )
+        conn.commit()
+
+        new_user_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name, role, created_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (new_user_id,),
+        )
+        user = cursor.fetchone()
+        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        return {"token": token, "user": user}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        if e.errno == 1062:
+            raise HTTPException(status_code=409, detail="Email is already registered")
+        raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/auth/login")
+def login(body: dict):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+
+    if not email or not password:
+        raise HTTPException(status_code=400, detail="email and password are required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, password_hash, first_name, last_name, role, is_active
+            FROM Users
+            WHERE email = %s
+            """,
+            (email,),
+        )
+        user = cursor.fetchone()
+
+        if not user or not verify_password(password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        if not user["is_active"]:
+            raise HTTPException(status_code=403, detail="Account is deactivated")
+
+        user.pop("password_hash")
+        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        return {"token": token, "user": user}
+    except Error as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(current_user: dict = Depends(require_roles("Member", "Staff", "Admin"))):
+    return Response(status_code=204)
+
+#~~~~~~#
+# GYMS #
+#~~~~~~#
 
 @app.get("/api/gyms")
 def list_gyms():
