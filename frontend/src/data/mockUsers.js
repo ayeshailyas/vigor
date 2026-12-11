@@ -1,6 +1,7 @@
 export const mockUsers = [
   {
     user_id: 1,
+    plan_id: 2,
     email: "member1@example.com",
     first_name: "Alex",
     last_name: "Smith",
@@ -9,6 +10,7 @@ export const mockUsers = [
   },
   {
     user_id: 2,
+    plan_id: 1,
     email: "member2@example.com",
     first_name: "Jordan",
     last_name: "Lee",
@@ -17,6 +19,7 @@ export const mockUsers = [
   },
   {
     user_id: 3,
+    plan_id: 1,
     email: "staff@example.com",
     first_name: "Sam",
     last_name: "Wilson",
@@ -25,6 +28,7 @@ export const mockUsers = [
   },
   {
     user_id: 4,
+    plan_id: 1,
     email: "admin@example.com",
     first_name: "Taylor",
     last_name: "Brown",

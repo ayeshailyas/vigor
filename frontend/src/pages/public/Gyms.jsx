@@ -4,6 +4,10 @@ import Input from "../../components/Input";
 import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
 import { mockGyms } from "../../data/mockGyms";
 import { mockInventory } from "../../data/mockInventory";
+import LocationPrompt from "../../components/LocationPrompt";
+import LocationStatus from "../../components/LocationStatus";
+import { useUserLocation } from "../../context/location";
+import { formatDistance, sortByDistance } from "../../utils/distance";
 
 export default function Gyms() {
   const [filters, setFilters] = useSearchParams();
@@ -19,6 +23,8 @@ export default function Gyms() {
     );
     return matchesSearch && matchesEquipment;
   });
+  const { coords } = useUserLocation();
+  const sortedGyms = coords ? sortByDistance(matchingGyms, coords) : matchingGyms;
 
   function updateFilter(name, value) {
     const nextFilters = new URLSearchParams(filters);
@@ -50,10 +56,14 @@ export default function Gyms() {
         </label>
       </div>
 
-      <p role="status" className="my-5 text-sm text-muted">
-        {matchingGyms.length} {matchingGyms.length === 1 ? "gym" : "gyms"} found
-      </p>
-      {matchingGyms.length === 0 ? (
+      <LocationPrompt />
+      <div className="my-5 flex flex-wrap items-center justify-between gap-3">
+        <p role="status" className="text-sm text-muted">
+          {sortedGyms.length} {sortedGyms.length === 1 ? "gym" : "gyms"} found
+        </p>
+        <LocationStatus />
+      </div>
+      {sortedGyms.length === 0 ? (
         <Card>
           <p>Try another search or equipment filter.</p>
           <button type="button" onClick={() => setFilters({}, { replace: true })} className="mt-3 font-semibold text-primary underline">
@@ -62,9 +72,14 @@ export default function Gyms() {
         </Card>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {matchingGyms.map((gym) => (
+          {sortedGyms.map((gym) => (
             <li key={gym.gym_id}>
               <Card className="flex h-full flex-col">
+                {gym.distance !== undefined && (
+                  <span className="mb-2 self-start rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                    {formatDistance(gym.distance)} away
+                  </span>
+                )}
                 <h2 className="text-xl font-bold text-primary">
                   <Link to={`/gyms/${gym.gym_id}`} state={{ gymSearch: filters.toString() }} className="underline-offset-4 hover:underline">
                     {gym.gym_name}

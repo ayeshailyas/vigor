@@ -4,10 +4,9 @@ import EquipmentReportForm from "../../components/EquipmentReportForm";
 import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
 import { mockGyms } from "../../data/mockGyms";
 import { mockInventory } from "../../data/mockInventory";
-import { mockReviews } from "../../data/mockReviews";
-import { mockUsers } from "../../data/mockUsers";
+import GymReviews from "../../components/GymReviews";
 
-export default function GymDetails({ requests, onReport }) {
+export default function GymDetails({ requests, onReport, reviews, onAddReview }) {
   const { id } = useParams();
   const { state } = useLocation();
   const gym = mockGyms.find((item) => String(item.gym_id) === id);
@@ -15,7 +14,6 @@ export default function GymDetails({ requests, onReport }) {
   const equipment = mockEquipmentTypes.filter((type) => mockInventory.some(
     (item) => item.gym_id === gym?.gym_id && item.equipment_type_id === type.equipment_type_id,
   ));
-  const reviews = mockReviews.filter((review) => review.gym_id === gym?.gym_id);
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:py-16">
@@ -50,25 +48,7 @@ export default function GymDetails({ requests, onReport }) {
               )}
             </Card>
 
-            <Card>
-              <h2 className="text-xl font-bold text-primary">Reviews</h2>
-              {reviews.length === 0 ? <p className="mt-3 text-muted">No reviews yet.</p> : (
-                <ul className="mt-2 divide-y divide-border">
-                  {reviews.map((review) => {
-                    const author = mockUsers.find((user) => user.user_id === review.user_id);
-                    return (
-                      <li key={review.review_id} className="py-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="font-semibold">{author ? `${author.first_name} ${author.last_name}` : "Vigor member"}</h3>
-                          <span className="text-sm font-medium text-primary">{review.rating} out of 5</span>
-                        </div>
-                        <p className="mt-1 text-sm">{review.comment}</p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </Card>
+            <GymReviews gym={gym} reviews={reviews} onAddReview={onAddReview} />
           </div>
           <EquipmentReportForm key={gym.gym_id} gym={gym} equipment={equipment} onReport={onReport} />
         </>

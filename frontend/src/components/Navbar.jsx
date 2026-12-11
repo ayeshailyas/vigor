@@ -1,6 +1,10 @@
 import { NavLink, Link } from "react-router-dom";
+import { useAuth } from "../context/auth";
+import { getPlan } from "../data/mockPlans";
 
 export default function Navbar() {
+  const { user, logout } = useAuth();
+
   const linkStyle = ({ isActive }) =>
     `transition-colors ${
       isActive
@@ -25,12 +29,37 @@ export default function Navbar() {
             Explore Gyms
           </NavLink>
 
-          <Link
-            to="/login"
-            className="bg-primary hover:bg-primary-hover text-white px-5 py-2 rounded-lg"
-          >
-            Login
-          </Link>
+          <NavLink to="/pricing" className={linkStyle}>
+            Pricing
+          </NavLink>
+
+          {user ? (
+            <div className="flex items-center gap-3">
+              <span className="text-sm">
+                {user.first_name}
+                <Link
+                  to="/pricing"
+                  className="ml-2 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-primary hover:bg-green-100"
+                >
+                  {getPlan(user.plan_id).name}
+                </Link>
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                className="border border-primary text-primary hover:bg-green-50 px-4 py-2 rounded-lg text-sm"
+              >
+                Log out
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="bg-primary hover:bg-primary-hover text-white px-5 py-2 rounded-lg"
+            >
+              Login
+            </Link>
+          )}
         </div>
 
       </div>
