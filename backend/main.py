@@ -150,6 +150,182 @@ def login(body: dict):
 def logout(current_user: dict = Depends(require_roles("Member", "Staff", "Admin"))):
     return Response(status_code=204)
 
+#~~~~~~~#
+# USERS #
+#~~~~~~~#
+
+@app.get("/api/users/me")
+def get_my_profile(
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at, updated_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/users/me")
+def update_my_profile(
+    body: dict,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+    email = (body.get("email") or "").strip().lower()
+
+    if not all([first_name, last_name, email]):
+        raise HTTPException(
+            status_code=400,
+            detail="first_name, last_name, and email are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            UPDATE Users
+            SET first_name = %s, last_name = %s, email = %s
+            WHERE user_id = %s
+            """,
+            (first_name, last_name, email, current_user["user_id"]),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at, updated_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Email is already registered")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/users/me/password", status_code=204)
+def change_my_password(
+    body: dict,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    current_password = body.get("current_password") or ""
+    new_password = body.get("new_password") or ""
+
+    if not current_password or not new_password:
+        raise HTTPException(
+            status_code=400,
+            detail="current_password and new_password are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT password_hash
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        if not verify_password(current_password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+        new_hash = hash_password(new_password)
+        cursor.execute(
+            """
+            UPDATE Users
+            SET password_hash = %s
+            WHERE user_id = %s
+            """,
+            (new_hash, current_user["user_id"]),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def deactivate_user(
+    user_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT user_id FROM Users WHERE user_id = %s", (user_id,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="User not found")
+
+        cursor.execute(
+            """
+            UPDATE Users
+            SET is_active = FALSE
+            WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 #~~~~~~#
 # GYMS #
 #~~~~~~#
