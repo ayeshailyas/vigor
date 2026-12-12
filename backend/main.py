@@ -1377,7 +1377,6 @@ def list_gym_reviews(gym_id: int):
         if conn:
             conn.close()
 
-
 @app.get("/api/users/me/reviews")
 def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
     conn = None
@@ -1402,7 +1401,6 @@ def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
             cursor.close()
         if conn:
             conn.close()
-
 
 @app.post("/api/gyms/{gym_id}/reviews", status_code=201)
 def create_review(
@@ -1456,7 +1454,6 @@ def create_review(
             cursor.close()
         if conn:
             conn.close()
-
 
 @app.put("/api/reviews/{review_id}")
 def update_review(
@@ -1519,7 +1516,6 @@ def update_review(
         if conn:
             conn.close()
 
-
 @app.delete("/api/reviews/{review_id}", status_code=204)
 def delete_review(
     review_id: int,
@@ -1542,6 +1538,458 @@ def delete_review(
     except Error as e:
         if conn:
             conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~#
+# MAINTENANCE #
+#~~~~~~~~~~~~~#
+
+@app.post("/api/gyms/{gym_id}/maintenance-requests", status_code=201)
+def create_maintenance_request(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    description = (body.get("description") or "").strip()
+    equipment_type_id = body.get("equipment_type_id")
+
+    if not description:
+        raise HTTPException(status_code=400, detail="description is required")
+    if equipment_type_id is not None and (
+        not isinstance(equipment_type_id, int) or isinstance(equipment_type_id, bool)
+    ):
+        raise HTTPException(
+            status_code=400, detail="equipment_type_id must be an integer"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceRequests (gym_id, user_id, equipment_type_id, description)
+            SELECT g.gym_id, %s, %s, %s
+            FROM OutdoorGyms g
+            WHERE g.gym_id = %s AND g.is_active = TRUE
+            """,
+            (current_user["user_id"], equipment_type_id, description, gym_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+        conn.commit()
+
+        new_request_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE request_id = %s
+            """,
+            (new_request_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}/maintenance-requests")
+def list_gym_maintenance_requests(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, gym["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE gym_id = %s
+            ORDER BY submitted_at DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/users/me/maintenance-requests")
+def list_my_maintenance_requests(
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE user_id = %s
+            ORDER BY submitted_at DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/maintenance-requests/{request_id}")
+def get_maintenance_request(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT mr.request_id, mr.gym_id, g.entity_id, mr.user_id,
+                   mr.equipment_type_id, mr.description, mr.request_status,
+                   mr.status_notes, mr.submitted_at, mr.updated_at, mr.resolved_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s
+            """,
+            (request_id,),
+        )
+        req = cursor.fetchone()
+        if not req:
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        if (
+            current_user["role"] == "Member"
+            and req["user_id"] != current_user["user_id"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this maintenance request",
+            )
+        if current_user["role"] == "Staff":
+            assert_entity_access(current_user, req["entity_id"])
+
+        return req
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/maintenance-requests")
+def list_entity_maintenance_requests(
+    entity_id: int,
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        sql = """
+            SELECT mr.request_id, mr.gym_id, g.gym_name, mr.user_id,
+                   mr.equipment_type_id, mr.description, mr.request_status,
+                   mr.submitted_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE g.entity_id = %s
+        """
+        params = [entity_id]
+        if status:
+            sql += " AND mr.request_status = %s"
+            params.append(status)
+        sql += " ORDER BY mr.submitted_at DESC"
+
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.patch("/api/maintenance-requests/{request_id}/status")
+def update_maintenance_request_status(
+    request_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    allowed_statuses = {"Pending", "In Progress", "Resolved", "Rejected"}
+    request_status = (body.get("request_status") or "").strip()
+    status_notes = body.get("status_notes")
+
+    if request_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="request_status must be one of: Pending, In Progress, Resolved, Rejected",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT mr.request_status
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s AND g.entity_id = %s
+            FOR UPDATE OF mr
+            """,
+            (request_id, current_user["entity_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Maintenance request not found in your municipality",
+            )
+
+        previous_status = existing["request_status"]
+        if previous_status == "Cancelled":
+            conn.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Cancelled maintenance requests cannot be updated",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            SET mr.request_status = %s,
+                mr.status_notes = %s,
+                mr.resolved_at = CASE WHEN %s = 'Resolved' THEN CURRENT_TIMESTAMP ELSE NULL END
+            WHERE mr.request_id = %s
+              AND g.entity_id = %s
+              AND mr.request_status <> 'Cancelled'
+            """,
+            (
+                request_status,
+                status_notes,
+                request_status,
+                request_id,
+                current_user["entity_id"],
+            ),
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceUpdates (
+                request_id, user_id, previous_status, new_status, status_notes
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                request_id,
+                current_user["user_id"],
+                previous_status,
+                request_status,
+                status_notes,
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE request_id = %s
+            """,
+            (request_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/maintenance-requests/{request_id}", status_code=204)
+def cancel_maintenance_request(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT request_status
+            FROM MaintenanceRequests
+            WHERE request_id = %s AND user_id = %s
+            FOR UPDATE
+            """,
+            (request_id, current_user["user_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        previous_status = existing["request_status"]
+        if previous_status not in ("Pending", "In Progress"):
+            conn.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Only Pending or In Progress maintenance requests can be cancelled",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MaintenanceRequests
+            SET request_status = 'Cancelled',
+                status_notes = 'Cancelled by the member.',
+                resolved_at = NULL
+            WHERE request_id = %s
+              AND user_id = %s
+              AND request_status IN ('Pending', 'In Progress')
+            """,
+            (request_id, current_user["user_id"]),
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceUpdates (
+                request_id, user_id, previous_status, new_status, status_notes
+            )
+            VALUES (%s, %s, %s, 'Cancelled', 'Cancelled by the member.')
+            """,
+            (request_id, current_user["user_id"], previous_status),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/maintenance-requests/{request_id}/history")
+def list_maintenance_request_history(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT mr.request_id, mr.user_id, g.entity_id
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s
+            """,
+            (request_id,),
+        )
+        req = cursor.fetchone()
+        if not req:
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        if (
+            current_user["role"] == "Member"
+            and req["user_id"] != current_user["user_id"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this maintenance request",
+            )
+        if current_user["role"] == "Staff":
+            assert_entity_access(current_user, req["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT mu.*, u.first_name, u.last_name
+            FROM MaintenanceUpdates mu
+            JOIN Users u ON u.user_id = mu.user_id
+            WHERE mu.request_id = %s
+            ORDER BY mu.update_id ASC
+            """,
+            (request_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
         handle_db_error(e)
     finally:
         if cursor:
