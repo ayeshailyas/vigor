@@ -84,8 +84,8 @@ function App() {
 
             {/* Admin layout */}
             <Route path="/admin" element={<AdminLayout />}>
-              <Route index element={<Dashboard />} />
-            </Route>
+              <Route index element={<Dashboard requests={requests} reviews={reviews} />} />
+              </Route>
 
             {/* Fallback */}
             <Route path="*" element={<h1>404 - Page Not Found</h1>} />

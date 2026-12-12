@@ -15,4 +15,28 @@ export const mockReviews = [
     comment: "Some equipment needs maintenance.",
     created_at: "2026-12-02T10:00:00Z",
   },
+  {
+    review_id: 3,
+    user_id: 1,
+    gym_id: 2,
+    rating: 4,
+    comment: "Good spot, a bit crowded on weekends.",
+    created_at: "2026-12-03T10:00:00Z",
+  },
+  {
+    review_id: 4,
+    user_id: 2,
+    gym_id: 3,
+    rating: 2,
+    comment: "Pull-up bar is damaged.",
+    created_at: "2026-12-06T10:00:00Z",
+  },
+  {
+    review_id: 5,
+    user_id: 1,
+    gym_id: 3,
+    rating: 4,
+    comment: "Nice park, equipment is decent.",
+    created_at: "2026-12-08T10:00:00Z",
+  },
 ];
