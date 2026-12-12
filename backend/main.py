@@ -1,3 +1,5 @@
+import math
+
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
@@ -603,7 +605,141 @@ def create_entity_staff(
 #~~~~~~#
 
 @app.get("/api/gyms")
-def list_gyms():
+def list_gyms(
+    name: str | None = None,
+    address: str | None = None,
+    entity_id: int | None = None,
+    equipment_type_id: int | None = None,
+    min_rating: float | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    radius_km: float | None = None,
+):
+    has_radius = any(v is not None for v in (lat, lng, radius_km))
+    if has_radius and not all(v is not None for v in (lat, lng, radius_km)):
+        raise HTTPException(
+            status_code=400,
+            detail="lat, lng, and radius_km must all be provided together",
+        )
+    if has_radius and (not -90 <= lat <= 90 or not -180 <= lng <= 180 or radius_km <= 0):
+        raise HTTPException(status_code=400, detail="Invalid lat, lng, or radius_km")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        if equipment_type_id is not None and all(
+            v is None for v in (name, address, entity_id, min_rating, lat, lng, radius_km)
+        ):
+            cursor.callproc("sp_get_gyms_by_equipment", (equipment_type_id,))
+            res = next(cursor.stored_results())
+            return [
+                row if isinstance(row, dict) else dict(zip(res.column_names, row))
+                for row in res.fetchall()
+            ]
+
+        distance_sql = ""
+        params = []
+        if has_radius:
+            distance_sql = """,
+                (6371 * ACOS(LEAST(1, GREATEST(-1,
+                    COS(RADIANS(%s)) * COS(RADIANS(g.latitude)) * COS(RADIANS(g.longitude) - RADIANS(%s))
+                    + SIN(RADIANS(%s)) * SIN(RADIANS(g.latitude))
+                )))) AS distance_km"""
+            params.extend([lat, lng, lat])
+
+        where = ["g.is_active = TRUE"]
+        if name:
+            where.append("g.gym_name LIKE CONCAT('%', %s, '%')")
+            params.append(name.strip())
+        if address:
+            where.append("g.address LIKE CONCAT('%', %s, '%')")
+            params.append(address.strip())
+        if entity_id is not None:
+            where.append("g.entity_id = %s")
+            params.append(entity_id)
+        if equipment_type_id is not None:
+            where.append(
+                "EXISTS (SELECT 1 FROM EquipmentInventory i WHERE i.gym_id = g.gym_id AND i.equipment_type_id = %s)"
+            )
+            params.append(equipment_type_id)
+        if min_rating is not None:
+            where.append("r.average_rating >= %s")
+            params.append(min_rating)
+
+        having = ""
+        if has_radius:
+            d_lat = radius_km / 111.32
+            cos_lat = math.cos(math.radians(lat))
+            d_lng = 180.0 if abs(cos_lat) < 1e-9 else radius_km / (111.32 * cos_lat)
+            where.append("g.latitude BETWEEN %s AND %s AND g.longitude BETWEEN %s AND %s")
+            params.extend([lat - d_lat, lat + d_lat, lng - d_lng, lng + d_lng])
+            having = "HAVING distance_km <= %s"
+            params.append(radius_km)
+
+        order_by = (
+            "distance_km"
+            if has_radius
+            else ("r.average_rating DESC, g.gym_name" if min_rating is not None else "g.gym_name")
+        )
+
+        sql = f"""
+            SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
+                   g.latitude, g.longitude, g.accessibility_info, g.image_url,
+                   r.average_rating, r.total_reviews{distance_sql}
+            FROM OutdoorGyms g
+            JOIN vw_gym_ratings_summary r ON r.gym_id = g.gym_id
+            WHERE {' AND '.join(where)}
+            {having}
+            ORDER BY {order_by}
+        """
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/gyms")
+def list_entity_gyms(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.callproc("sp_get_gyms_by_municipality", (entity_id,))
+        res = next(cursor.stored_results())
+        return [
+            row if isinstance(row, dict) else dict(zip(res.column_names, row))
+            for row in res.fetchall()
+        ]
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}")
+def get_gym(gym_id: int):
     conn = None
     cursor = None
     try:
@@ -611,15 +747,222 @@ def list_gyms():
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT gym_id, entity_id, gym_name, address,
-                   latitude, longitude, accessibility_info, image_url
-            FROM OutdoorGyms
-            WHERE is_active = TRUE
-            ORDER BY gym_name
-            """
+            SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
+                   g.latitude, g.longitude, g.accessibility_info, g.image_url, g.is_active,
+                   fn_get_gym_average_rating(g.gym_id) AS average_rating,
+                   fn_get_gym_review_count(g.gym_id) AS total_reviews,
+                   m.open_requests, m.resolved_requests
+            FROM OutdoorGyms g
+            JOIN vw_gym_maintenance_summary m ON m.gym_id = g.gym_id
+            WHERE g.gym_id = %s
+            """,
+            (gym_id,),
         )
-        return cursor.fetchall()
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+        return gym
     except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/gyms", status_code=201)
+def create_gym(
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    if current_user["role"] == "Staff":
+        entity_id = current_user["entity_id"]
+    else:
+        entity_id = body.get("entity_id")
+        if not isinstance(entity_id, int) or isinstance(entity_id, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="entity_id is required for Admin",
+            )
+
+    gym_name = (body.get("gym_name") or "").strip()
+    address = (body.get("address") or "").strip()
+    latitude = body.get("latitude")
+    longitude = body.get("longitude")
+    accessibility_info = body.get("accessibility_info")
+    image_url = body.get("image_url")
+
+    if not gym_name or not address:
+        raise HTTPException(status_code=400, detail="gym_name and address are required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO OutdoorGyms (
+                entity_id, gym_name, address, latitude, longitude,
+                accessibility_info, image_url
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                entity_id,
+                gym_name,
+                address,
+                latitude,
+                longitude,
+                accessibility_info,
+                image_url,
+            ),
+        )
+        conn.commit()
+
+        new_gym_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active, created_at, updated_at
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (new_gym_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/gyms/{gym_id}")
+def update_gym(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, existing["entity_id"])
+
+        if "gym_name" in body:
+            gym_name = (body["gym_name"] or "").strip()
+            if not gym_name:
+                raise HTTPException(status_code=400, detail="gym_name cannot be empty")
+        else:
+            gym_name = existing["gym_name"]
+
+        if "address" in body:
+            address = (body["address"] or "").strip()
+            if not address:
+                raise HTTPException(status_code=400, detail="address cannot be empty")
+        else:
+            address = existing["address"]
+
+        latitude = body.get("latitude", existing["latitude"])
+        longitude = body.get("longitude", existing["longitude"])
+        accessibility_info = body.get("accessibility_info", existing["accessibility_info"])
+        image_url = body.get("image_url", existing["image_url"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE OutdoorGyms
+            SET gym_name = %s, address = %s, latitude = %s, longitude = %s,
+                accessibility_info = %s, image_url = %s, is_active = %s
+            WHERE gym_id = %s
+            """,
+            (
+                gym_name,
+                address,
+                latitude,
+                longitude,
+                accessibility_info,
+                image_url,
+                is_active,
+                gym_id,
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active, created_at, updated_at
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/gyms/{gym_id}", status_code=204)
+def deactivate_gym(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, existing["entity_id"])
+
+        cursor.execute(
+            """
+            UPDATE OutdoorGyms
+            SET is_active = FALSE
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
         handle_db_error(e)
     finally:
         if cursor:
