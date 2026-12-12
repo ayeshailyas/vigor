@@ -1338,3 +1338,213 @@ def delete_gym_inventory(
             cursor.close()
         if conn:
             conn.close()
+
+#~~~~~~~~~#
+# REVIEWS #
+#~~~~~~~~~#
+
+@app.get("/api/gyms/{gym_id}/reviews")
+def list_gym_reviews(gym_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        cursor.execute(
+            """
+            SELECT r.review_id, r.user_id, u.first_name, u.last_name,
+                   r.rating, r.comment, r.created_at, r.updated_at
+            FROM Reviews r
+            JOIN Users u ON u.user_id = r.user_id
+            WHERE r.gym_id = %s
+            ORDER BY r.created_at DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/users/me/reviews")
+def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT review_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE user_id = %s
+            ORDER BY created_at DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.post("/api/gyms/{gym_id}/reviews", status_code=201)
+def create_review(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    rating = body.get("rating")
+    comment = body.get("comment")
+
+    if not isinstance(rating, int) or isinstance(rating, bool):
+        raise HTTPException(status_code=400, detail="rating (int) is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s AND is_active = TRUE",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+
+        cursor.execute(
+            """
+            INSERT INTO Reviews (user_id, gym_id, rating, comment)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (current_user["user_id"], gym_id, rating, comment),
+        )
+        conn.commit()
+
+        new_review_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT review_id, user_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE review_id = %s
+            """,
+            (new_review_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "You have already reviewed this gym")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.put("/api/reviews/{review_id}")
+def update_review(
+    review_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT review_id, rating, comment
+            FROM Reviews
+            WHERE review_id = %s AND user_id = %s
+            """,
+            (review_id, current_user["user_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Review not found")
+
+        if "rating" in body:
+            rating = body["rating"]
+            if not isinstance(rating, int) or isinstance(rating, bool):
+                raise HTTPException(status_code=400, detail="rating must be an integer")
+        else:
+            rating = existing["rating"]
+
+        comment = body.get("comment", existing["comment"])
+
+        cursor.execute(
+            """
+            UPDATE Reviews
+            SET rating = %s, comment = %s
+            WHERE review_id = %s AND user_id = %s
+            """,
+            (rating, comment, review_id, current_user["user_id"]),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT review_id, user_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE review_id = %s
+            """,
+            (review_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.delete("/api/reviews/{review_id}", status_code=204)
+def delete_review(
+    review_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "DELETE FROM Reviews WHERE review_id = %s AND user_id = %s",
+            (review_id, current_user["user_id"]),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Review not found")
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
