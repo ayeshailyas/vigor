@@ -1,5 +1,5 @@
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
@@ -2024,7 +2024,6 @@ def list_subscription_plans():
         if conn:
             conn.close()
 
-
 @app.get("/api/subscription-plans/{plan_id}")
 def get_subscription_plan(plan_id: int):
     conn = None
@@ -2052,7 +2051,6 @@ def get_subscription_plan(plan_id: int):
             cursor.close()
         if conn:
             conn.close()
-
 
 @app.post("/api/subscription-plans", status_code=201)
 def create_subscription_plan(
@@ -2107,7 +2105,6 @@ def create_subscription_plan(
             cursor.close()
         if conn:
             conn.close()
-
 
 @app.put("/api/subscription-plans/{plan_id}")
 def update_subscription_plan(
@@ -2224,7 +2221,6 @@ def list_entity_subscriptions(
         if conn:
             conn.close()
 
-
 @app.post("/api/municipal-entities/{entity_id}/subscriptions", status_code=201)
 def create_entity_subscription(
     entity_id: int,
@@ -2293,7 +2289,6 @@ def create_entity_subscription(
             cursor.close()
         if conn:
             conn.close()
-
 
 @app.patch("/api/subscriptions/{subscription_id}/status")
 def update_subscription_status(
@@ -2379,7 +2374,6 @@ def update_subscription_status(
         if conn:
             conn.close()
 
-
 @app.delete("/api/subscriptions/{subscription_id}", status_code=204)
 def cancel_subscription(
     subscription_id: int,
@@ -2424,6 +2418,481 @@ def cancel_subscription(
         if conn:
             conn.rollback()
         handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~#
+# PAYMENTS #
+#~~~~~~~~~~#
+
+@app.get("/api/subscriptions/{subscription_id}/payments")
+def list_subscription_payments(
+    subscription_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        sub = cursor.fetchone()
+        if not sub:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        assert_entity_access(current_user, sub["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end
+            FROM Payments
+            WHERE subscription_id = %s
+            ORDER BY created_at ASC, payment_id ASC
+            """,
+            (subscription_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/payments")
+def list_payments(
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end
+            FROM Payments
+        """
+        params = []
+        if status:
+            sql += " WHERE payment_status = %s"
+            params.append(status)
+        sql += " ORDER BY created_at DESC, payment_id DESC"
+
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/payments")
+def list_entity_payments(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.amount, p.currency,
+                   p.payment_date, p.payment_status, p.transaction_reference,
+                   p.billing_period_start, p.billing_period_end
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE s.entity_id = %s
+            ORDER BY p.created_at DESC, p.payment_id DESC
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/payments/summary")
+def get_payments_summary(
+    period_start: str,
+    period_end: str,
+    entity_id: int | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    period_start = period_start.strip()
+    period_end = period_end.strip()
+    try:
+        start_dt = date.fromisoformat(period_start)
+        end_dt = date.fromisoformat(period_end)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="period_start and period_end must be valid YYYY-MM-DD dates",
+        )
+
+    if end_dt <= start_dt:
+        raise HTTPException(
+            status_code=400, detail="period_end must be after period_start"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        if entity_id is not None:
+            cursor.execute(
+                "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+                (entity_id,),
+            )
+            if not cursor.fetchone():
+                raise HTTPException(
+                    status_code=404, detail="Municipal entity not found"
+                )
+
+        total_sql = """
+            SELECT COALESCE(SUM(p.amount), 0) AS total_successful
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_status = 'Successful'
+              AND p.payment_date >= %s
+              AND p.payment_date < %s
+        """
+        total_params = [period_start, period_end]
+        if entity_id is not None:
+            total_sql += " AND s.entity_id = %s"
+            total_params.append(entity_id)
+
+        cursor.execute(total_sql, tuple(total_params))
+        total_row = cursor.fetchone()
+
+        group_sql = """
+            SELECT p.payment_status,
+                   COUNT(*) AS payment_count,
+                   COALESCE(SUM(p.amount), 0) AS total_amount
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+        """
+        group_params = []
+        if entity_id is not None:
+            group_sql += " WHERE s.entity_id = %s"
+            group_params.append(entity_id)
+        group_sql += " GROUP BY p.payment_status ORDER BY p.payment_status"
+
+        cursor.execute(group_sql, tuple(group_params))
+        by_status = cursor.fetchall()
+
+        return {
+            "period_start": period_start,
+            "period_end": period_end,
+            "entity_id": entity_id,
+            "total_successful": total_row["total_successful"],
+            "by_status": by_status,
+        }
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/subscriptions/{subscription_id}/payments", status_code=201)
+def create_subscription_payment(
+    subscription_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    amount = body.get("amount")
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+        raise HTTPException(status_code=400, detail="amount (number) is required")
+
+    payment_status = body.get("payment_status")
+    if not isinstance(payment_status, str) or not payment_status.strip():
+        raise HTTPException(status_code=400, detail="payment_status is required")
+    payment_status = payment_status.strip()
+
+    currency = body.get("currency", "USD")
+    if currency is None:
+        currency = "USD"
+    elif not isinstance(currency, str) or not currency.strip():
+        raise HTTPException(status_code=400, detail="currency must be a 3-letter code")
+    currency = currency.strip().upper()
+
+    payment_date = body.get("payment_date")
+    if payment_date is not None:
+        if not isinstance(payment_date, str):
+            raise HTTPException(
+                status_code=400, detail="payment_date must be an ISO datetime string"
+            )
+        try:
+            parsed_dt = datetime.fromisoformat(payment_date.strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be a valid ISO datetime string",
+            )
+        if parsed_dt.tzinfo is not None:
+            parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+        payment_date = parsed_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    transaction_reference = body.get("transaction_reference")
+    if transaction_reference is not None:
+        if not isinstance(transaction_reference, str):
+            raise HTTPException(
+                status_code=400, detail="transaction_reference must be a string"
+            )
+        transaction_reference = transaction_reference.strip() or None
+
+    billing_period_start = body.get("billing_period_start")
+    if billing_period_start is not None:
+        if not isinstance(billing_period_start, str):
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_start must be a YYYY-MM-DD string",
+            )
+        billing_period_start = billing_period_start.strip()
+        try:
+            date.fromisoformat(billing_period_start)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_start must be a valid YYYY-MM-DD date",
+            )
+
+    billing_period_end = body.get("billing_period_end")
+    if billing_period_end is not None:
+        if not isinstance(billing_period_end, str):
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_end must be a YYYY-MM-DD string",
+            )
+        billing_period_end = billing_period_end.strip()
+        try:
+            date.fromisoformat(billing_period_end)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_end must be a valid YYYY-MM-DD date",
+            )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT subscription_id FROM MunicipalSubscriptions WHERE subscription_id = %s",
+            (subscription_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        cursor.execute(
+            """
+            INSERT INTO Payments (
+                subscription_id, amount, currency, payment_status, payment_date,
+                transaction_reference, billing_period_start, billing_period_end
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                subscription_id,
+                amount,
+                currency,
+                payment_status,
+                payment_date,
+                transaction_reference,
+                billing_period_start,
+                billing_period_end,
+            ),
+        )
+        conn.commit()
+
+        new_payment_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end, created_at
+            FROM Payments
+            WHERE payment_id = %s
+            """,
+            (new_payment_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Transaction reference already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.patch("/api/payments/{payment_id}")
+def update_payment(
+    payment_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    allowed_statuses = {"Pending", "Successful", "Failed", "Refunded"}
+    payment_status = body.get("payment_status")
+    if (
+        not isinstance(payment_status, str)
+        or payment_status.strip() not in allowed_statuses
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="payment_status must be one of: Pending, Successful, Failed, Refunded",
+        )
+    payment_status = payment_status.strip()
+
+    has_payment_date = "payment_date" in body
+    parsed_payment_date = None
+    if has_payment_date and body["payment_date"] is not None:
+        if not isinstance(body["payment_date"], str):
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be an ISO datetime string or null",
+            )
+        try:
+            parsed_dt = datetime.fromisoformat(body["payment_date"].strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be a valid ISO datetime string",
+            )
+        if parsed_dt.tzinfo is not None:
+            parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+        parsed_payment_date = parsed_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    has_reference = "transaction_reference" in body
+    parsed_reference = None
+    if has_reference and body["transaction_reference"] is not None:
+        if not isinstance(body["transaction_reference"], str):
+            raise HTTPException(
+                status_code=400,
+                detail="transaction_reference must be a string or null",
+            )
+        parsed_reference = body["transaction_reference"].strip() or None
+
+    conn = None
+    cursor = None
+    conflict_detail = "Transaction reference already exists"
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.payment_date,
+                   p.payment_status, p.transaction_reference,
+                   s.subscription_status
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_id = %s
+            FOR UPDATE
+            """,
+            (payment_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Payment not found")
+
+        payment_date = (
+            parsed_payment_date if has_payment_date else existing["payment_date"]
+        )
+        transaction_reference = (
+            parsed_reference
+            if has_reference
+            else existing["transaction_reference"]
+        )
+
+        conflict_detail = "Transaction reference already exists"
+        cursor.execute(
+            """
+            UPDATE Payments
+            SET payment_status = %s,
+                payment_date = %s,
+                transaction_reference = %s
+            WHERE payment_id = %s
+            """,
+            (payment_status, payment_date, transaction_reference, payment_id),
+        )
+
+        if (
+            payment_status == "Successful"
+            and existing["subscription_status"] == "Pending"
+        ):
+            conflict_detail = "Municipality already has an active subscription"
+            cursor.execute(
+                """
+                UPDATE MunicipalSubscriptions
+                SET subscription_status = 'Active'
+                WHERE subscription_id = %s
+                  AND subscription_status = 'Pending'
+                """,
+                (existing["subscription_id"],),
+            )
+
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.amount, p.currency,
+                   p.payment_date, p.payment_status, p.transaction_reference,
+                   p.billing_period_start, p.billing_period_end, p.created_at,
+                   s.subscription_status
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_id = %s
+            """,
+            (payment_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, conflict_detail)
     finally:
         if cursor:
             cursor.close()
