@@ -17,6 +17,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+#~~~~~~~~~#
+# HELPERS #
+#~~~~~~~~~#
+
+def handle_db_error(e: Error, conflict_detail: str | None = None):
+    if e.errno == 1062:
+        raise HTTPException(status_code=409, detail=conflict_detail or e.msg)
+    if e.errno == 3819:
+        raise HTTPException(status_code=400, detail=f"Validation error: {e.msg}")
+    if e.errno == 1452:
+        raise HTTPException(status_code=400, detail="Referenced resource does not exist")
+    if e.errno in (1265, 1292, 1366):
+        raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
+    if e.errno == 1644:
+        raise HTTPException(status_code=404, detail=e.msg)
+    raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+
+def assert_entity_access(current_user: dict, entity_id: int):
+    if current_user["role"] == "Admin":
+        return
+    if current_user.get("entity_id") != entity_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to this municipality",
+        )
+
 #~~~~~~~~#
 # HEALTH #
 #~~~~~~~~#
@@ -73,9 +99,7 @@ def register(body: dict):
     except Error as e:
         if conn:
             conn.rollback()
-        if e.errno == 1062:
-            raise HTTPException(status_code=409, detail="Email is already registered")
-        raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+        handle_db_error(e, "Email is already registered")
     finally:
         if cursor:
             cursor.close()
@@ -115,7 +139,7 @@ def login(body: dict):
         token = create_access_token(user["user_id"], user["role"], user["entity_id"])
         return {"token": token, "user": user}
     except Error as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+        handle_db_error(e)
     finally:
         if cursor:
             cursor.close()
@@ -148,7 +172,7 @@ def list_gyms():
         )
         return cursor.fetchall()
     except Error as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+        handle_db_error(e)
     finally:
         if cursor:
             cursor.close()
