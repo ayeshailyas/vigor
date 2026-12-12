@@ -1,3 +1,4 @@
+import os
 import math
 from datetime import date, datetime, timezone
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -8,12 +9,18 @@ from db import get_connection
 
 app = FastAPI(title="Vigor API")
 
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -34,6 +41,8 @@ def handle_db_error(e: Error, conflict_detail: str | None = None):
         raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
     if e.errno == 1644:
         raise HTTPException(status_code=404, detail=e.msg)
+    if e.errno in (1264, 1265, 1292, 1366, 1406):
+        raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
     raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
 
 def assert_entity_access(current_user: dict, entity_id: int):
@@ -89,7 +98,7 @@ def register(body: dict):
         new_user_id = cursor.lastrowid
         cursor.execute(
             """
-            SELECT user_id, entity_id, email, first_name, last_name, role, created_at
+            SELECT user_id, entity_id, email, first_name, last_name, role, is_active, created_at
             FROM Users
             WHERE user_id = %s
             """,
@@ -294,11 +303,52 @@ def change_my_password(
         if conn:
             conn.close()
 
+@app.delete("/api/users/me", status_code=204)
+def deactivate_my_account(
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT user_id FROM Users WHERE user_id = %s",
+            (current_user["user_id"],),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="User not found")
+
+        cursor.execute(
+            """
+            UPDATE Users
+            SET is_active = FALSE
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 @app.delete("/api/users/{user_id}", status_code=204)
 def deactivate_user(
     user_id: int,
     current_user: dict = Depends(require_roles("Admin")),
 ):
+    if user_id == current_user["user_id"]:
+        raise HTTPException(
+            status_code=400, detail="Admins cannot deactivate their own account"
+        )
+    
     conn = None
     cursor = None
     try:
