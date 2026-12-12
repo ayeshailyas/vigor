@@ -969,3 +969,372 @@ def deactivate_gym(
             cursor.close()
         if conn:
             conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~~~~#
+# EQUIPMENT & INVENTORY #
+#~~~~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/equipment-types")
+def list_equipment_types():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url, is_active
+            FROM EquipmentTypes
+            ORDER BY equipment_name
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/equipment-types", status_code=201)
+def create_equipment_type(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    equipment_name = (body.get("equipment_name") or "").strip()
+    description = body.get("description")
+    image_url = body.get("image_url")
+
+    if not equipment_name:
+        raise HTTPException(status_code=400, detail="equipment_name is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO EquipmentTypes (equipment_name, description, image_url)
+            VALUES (%s, %s, %s)
+            """,
+            (equipment_name, description, image_url),
+        )
+        conn.commit()
+
+        new_type_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url,
+                   is_active, created_at, updated_at
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (new_type_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/equipment-types/{equipment_type_id}")
+def update_equipment_type(
+    equipment_type_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url, is_active
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_type_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Equipment type not found")
+
+        if "equipment_name" in body:
+            equipment_name = (body["equipment_name"] or "").strip()
+            if not equipment_name:
+                raise HTTPException(
+                    status_code=400, detail="equipment_name cannot be empty"
+                )
+        else:
+            equipment_name = existing["equipment_name"]
+
+        description = body.get("description", existing["description"])
+        image_url = body.get("image_url", existing["image_url"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE EquipmentTypes
+            SET equipment_name = %s, description = %s, image_url = %s, is_active = %s
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_name, description, image_url, is_active, equipment_type_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url,
+                   is_active, created_at, updated_at
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_type_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}/inventory")
+def list_gym_inventory(gym_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, quantity, condition_status
+            FROM vw_gym_equipment_summary
+            WHERE gym_id = %s
+            ORDER BY equipment_name
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/gyms/{gym_id}/inventory", status_code=201)
+def add_gym_inventory(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    equipment_type_id = body.get("equipment_type_id")
+    quantity = body.get("quantity")
+    condition_status = (body.get("condition_status") or "").strip()
+
+    if (
+        not isinstance(equipment_type_id, int)
+        or isinstance(equipment_type_id, bool)
+        or not isinstance(quantity, int)
+        or isinstance(quantity, bool)
+        or not condition_status
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="equipment_type_id (int), quantity (int), and condition_status are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO EquipmentInventory (gym_id, equipment_type_id, quantity, condition_status)
+            SELECT g.gym_id, t.equipment_type_id, %s, %s
+            FROM OutdoorGyms g
+            JOIN EquipmentTypes t ON t.equipment_type_id = %s AND t.is_active = TRUE
+            WHERE g.gym_id = %s AND g.entity_id = %s
+            """,
+            (
+                quantity,
+                condition_status,
+                equipment_type_id,
+                gym_id,
+                current_user["entity_id"],
+            ),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Gym not found in your municipality or equipment type is unavailable",
+            )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, t.equipment_name,
+                   i.quantity, i.condition_status, i.last_updated
+            FROM EquipmentInventory i
+            JOIN EquipmentTypes t ON t.equipment_type_id = i.equipment_type_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s
+            """,
+            (gym_id, equipment_type_id),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists in this gym's inventory")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/gyms/{gym_id}/inventory/{equipment_type_id}")
+def update_gym_inventory(
+    gym_id: int,
+    equipment_type_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, i.quantity, i.condition_status
+            FROM EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (gym_id, equipment_type_id, current_user["entity_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(
+                status_code=404,
+                detail="Inventory item not found in your municipality",
+            )
+
+        if "quantity" in body:
+            quantity = body["quantity"]
+            if not isinstance(quantity, int) or isinstance(quantity, bool):
+                raise HTTPException(
+                    status_code=400, detail="quantity must be an integer"
+                )
+        else:
+            quantity = existing["quantity"]
+
+        if "condition_status" in body:
+            condition_status = (body["condition_status"] or "").strip()
+            if not condition_status:
+                raise HTTPException(
+                    status_code=400, detail="condition_status cannot be empty"
+                )
+        else:
+            condition_status = existing["condition_status"]
+
+        cursor.execute(
+            """
+            UPDATE EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            SET i.quantity = %s, i.condition_status = %s
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (
+                quantity,
+                condition_status,
+                gym_id,
+                equipment_type_id,
+                current_user["entity_id"],
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, t.equipment_name,
+                   i.quantity, i.condition_status, i.last_updated
+            FROM EquipmentInventory i
+            JOIN EquipmentTypes t ON t.equipment_type_id = i.equipment_type_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s
+            """,
+            (gym_id, equipment_type_id),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/gyms/{gym_id}/inventory/{equipment_type_id}", status_code=204)
+def delete_gym_inventory(
+    gym_id: int,
+    equipment_type_id: int,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            DELETE i
+            FROM EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (gym_id, equipment_type_id, current_user["entity_id"]),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Inventory item not found in your municipality",
+            )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
