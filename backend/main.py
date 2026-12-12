@@ -326,6 +326,278 @@ def deactivate_user(
         if conn:
             conn.close()
 
+#~~~~~~~~~~~~~~~~~~~~#
+# MUNICIPAL ENTITIES #
+#~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/municipal-entities")
+def list_municipal_entities():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone, address
+            FROM MunicipalEntities
+            WHERE is_active = TRUE
+            ORDER BY entity_name
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}")
+def get_municipal_entity(entity_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        entity = cursor.fetchone()
+        if not entity:
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+        return entity
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/municipal-entities", status_code=201)
+def create_municipal_entity(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    entity_name = (body.get("entity_name") or "").strip()
+    contact_email = body.get("contact_email")
+    contact_phone = body.get("contact_phone")
+    address = body.get("address")
+
+    if not entity_name:
+        raise HTTPException(status_code=400, detail="entity_name is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MunicipalEntities (entity_name, contact_email, contact_phone, address)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (entity_name, contact_email, contact_phone, address),
+        )
+        conn.commit()
+
+        new_entity_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (new_entity_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/municipal-entities/{entity_id}")
+def update_municipal_entity(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone, address, is_active
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        if "entity_name" in body:
+            entity_name = (body["entity_name"] or "").strip()
+            if not entity_name:
+                raise HTTPException(status_code=400, detail="entity_name cannot be empty")
+        else:
+            entity_name = existing["entity_name"]
+
+        contact_email = body.get("contact_email", existing["contact_email"])
+        contact_phone = body.get("contact_phone", existing["contact_phone"])
+        address = body.get("address", existing["address"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE MunicipalEntities
+            SET entity_name = %s, contact_email = %s, contact_phone = %s,
+                address = %s, is_active = %s
+            WHERE entity_id = %s
+            """,
+            (entity_name, contact_email, contact_phone, address, is_active, entity_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/staff")
+def list_entity_staff(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT user_id, email, first_name, last_name, role, is_active
+            FROM Users
+            WHERE entity_id = %s AND role = 'Staff'
+            ORDER BY last_name, first_name
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/municipal-entities/{entity_id}/staff", status_code=201)
+def create_entity_staff(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+
+    if not all([email, password, first_name, last_name]):
+        raise HTTPException(
+            status_code=400,
+            detail="email, password, first_name, and last_name are required",
+        )
+
+    password_hash = hash_password(password)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Users (entity_id, email, password_hash, first_name, last_name, role)
+            SELECT e.entity_id, %s, %s, %s, %s, 'Staff'
+            FROM MunicipalEntities e
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (email, password_hash, first_name, last_name, entity_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Municipal entity not found or inactive",
+            )
+        conn.commit()
+
+        new_user_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (new_user_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Email is already registered")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 #~~~~~~#
 # GYMS #
 #~~~~~~#
