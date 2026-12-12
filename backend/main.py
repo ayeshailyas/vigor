@@ -2898,3 +2898,116 @@ def update_payment(
             cursor.close()
         if conn:
             conn.close()
+
+#~~~~~~~~~~~#
+# CHECK-INS #
+#~~~~~~~~~~~#
+
+@app.post("/api/gyms/{gym_id}/checkins", status_code=201)
+def create_checkin(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Checkins (user_id, gym_id)
+            SELECT %s, g.gym_id
+            FROM OutdoorGyms g
+            WHERE g.gym_id = %s AND g.is_active = TRUE
+            """,
+            (current_user["user_id"], gym_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+        conn.commit()
+
+        new_checkin_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT checkin_id, user_id, gym_id, checked_in_at
+            FROM Checkins
+            WHERE checkin_id = %s
+            """,
+            (new_checkin_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/users/me/checkins")
+def list_my_checkins(current_user: dict = Depends(require_roles("Member"))):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT checkin_id, gym_id, checked_in_at
+            FROM Checkins
+            WHERE user_id = %s
+            ORDER BY checked_in_at DESC, checkin_id DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/gyms/{gym_id}/checkins")
+def list_gym_checkins(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, gym["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT checkin_id, user_id, checked_in_at
+            FROM Checkins
+            WHERE gym_id = %s
+            ORDER BY checked_in_at DESC, checkin_id DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
