@@ -1,5 +1,5 @@
 import math
-
+from datetime import date
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
@@ -1990,6 +1990,439 @@ def list_maintenance_request_history(
         )
         return cursor.fetchall()
     except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~~~~#
+# SUBSCRIPTIONS & PLANS #
+#~~~~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/subscription-plans")
+def list_subscription_plans():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description, is_active
+            FROM SubscriptionPlans
+            ORDER BY monthly_price ASC, plan_name ASC
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/subscription-plans/{plan_id}")
+def get_subscription_plan(plan_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        plan = cursor.fetchone()
+        if not plan:
+            raise HTTPException(status_code=404, detail="Subscription plan not found")
+        return plan
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.post("/api/subscription-plans", status_code=201)
+def create_subscription_plan(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    plan_name = (body.get("plan_name") or "").strip()
+    monthly_price = body.get("monthly_price")
+    description = body.get("description")
+
+    if (
+        not plan_name
+        or not isinstance(monthly_price, (int, float))
+        or isinstance(monthly_price, bool)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="plan_name and monthly_price (number) are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO SubscriptionPlans (plan_name, monthly_price, description)
+            VALUES (%s, %s, %s)
+            """,
+            (plan_name, monthly_price, description),
+        )
+        conn.commit()
+
+        new_plan_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (new_plan_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Subscription plan already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.put("/api/subscription-plans/{plan_id}")
+def update_subscription_plan(
+    plan_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description, is_active
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription plan not found")
+
+        if "plan_name" in body:
+            plan_name = (body["plan_name"] or "").strip()
+            if not plan_name:
+                raise HTTPException(status_code=400, detail="plan_name cannot be empty")
+        else:
+            plan_name = existing["plan_name"]
+
+        if "monthly_price" in body:
+            monthly_price = body["monthly_price"]
+            if not isinstance(monthly_price, (int, float)) or isinstance(
+                monthly_price, bool
+            ):
+                raise HTTPException(
+                    status_code=400, detail="monthly_price must be a number"
+                )
+        else:
+            monthly_price = existing["monthly_price"]
+
+        description = body.get("description", existing["description"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE SubscriptionPlans
+            SET plan_name = %s, monthly_price = %s, description = %s, is_active = %s
+            WHERE plan_id = %s
+            """,
+            (plan_name, monthly_price, description, is_active, plan_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Subscription plan already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/subscriptions")
+def list_entity_subscriptions(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, subscription_id, plan_name,
+                   subscription_status, monthly_price, start_date, end_date
+            FROM vw_municipal_subscription_summary
+            WHERE entity_id = %s AND subscription_id IS NOT NULL
+            ORDER BY start_date DESC, subscription_id DESC
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.post("/api/municipal-entities/{entity_id}/subscriptions", status_code=201)
+def create_entity_subscription(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    plan_id = body.get("plan_id")
+    start_date = body.get("start_date")
+
+    if not isinstance(plan_id, int) or isinstance(plan_id, bool):
+        raise HTTPException(status_code=400, detail="plan_id (int) is required")
+    if not isinstance(start_date, str):
+        raise HTTPException(
+            status_code=400, detail="start_date must be a YYYY-MM-DD string"
+        )
+    start_date = start_date.strip()
+    try:
+        date.fromisoformat(start_date)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="start_date must be a valid YYYY-MM-DD date"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MunicipalSubscriptions (
+                entity_id, plan_id, monthly_price, start_date, subscription_status
+            )
+            SELECT e.entity_id, p.plan_id, p.monthly_price, %s, 'Pending'
+            FROM MunicipalEntities e
+            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (start_date, plan_id, entity_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Active municipal entity or active subscription plan not found",
+            )
+        conn.commit()
+
+        new_sub_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id, plan_id, monthly_price,
+                   start_date, end_date, subscription_status, created_at, updated_at
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (new_sub_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.patch("/api/subscriptions/{subscription_id}/status")
+def update_subscription_status(
+    subscription_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    allowed_statuses = {"Pending", "Active", "Cancelled", "Expired", "Suspended"}
+    subscription_status = body.get("subscription_status")
+    if (
+        not isinstance(subscription_status, str)
+        or subscription_status.strip() not in allowed_statuses
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="subscription_status must be one of: Pending, Active, Cancelled, Expired, Suspended",
+        )
+    subscription_status = subscription_status.strip()
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, end_date
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        if "end_date" in body:
+            end_date = body["end_date"]
+            if end_date is not None:
+                if not isinstance(end_date, str):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="end_date must be a YYYY-MM-DD string or null",
+                    )
+                end_date = end_date.strip()
+                try:
+                    date.fromisoformat(end_date)
+                except ValueError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="end_date must be a valid YYYY-MM-DD date",
+                    )
+        else:
+            end_date = existing["end_date"]
+
+        cursor.execute(
+            """
+            UPDATE MunicipalSubscriptions
+            SET subscription_status = %s, end_date = %s
+            WHERE subscription_id = %s
+            """,
+            (subscription_status, end_date, subscription_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id, plan_id, monthly_price,
+                   start_date, end_date, subscription_status, created_at, updated_at
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Municipality already has an active subscription")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.delete("/api/subscriptions/{subscription_id}", status_code=204)
+def cancel_subscription(
+    subscription_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, subscription_status
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        if existing["subscription_status"] not in ("Pending", "Active", "Suspended"):
+            raise HTTPException(
+                status_code=409,
+                detail="Only Pending, Active, or Suspended subscriptions can be cancelled",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MunicipalSubscriptions
+            SET subscription_status = 'Cancelled',
+                end_date = GREATEST(start_date, CURRENT_DATE())
+            WHERE subscription_id = %s
+              AND subscription_status IN ('Pending', 'Active', 'Suspended')
+            """,
+            (subscription_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
         handle_db_error(e)
     finally:
         if cursor:
