@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Dumbbell, MapPin, Search, Star, Wrench } from "lucide-react";
 import heroImage from "../../assets/hero-outdoor-gym.jpg";
 import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
@@ -8,6 +8,7 @@ import { mockInventory } from "../../data/mockInventory";
 import LocationPrompt from "../../components/LocationPrompt";
 import LocationStatus from "../../components/LocationStatus";
 import { useAuth } from "../../context/auth";
+import { loginState } from "../../utils/authRedirect";
 import { useUserLocation } from "../../context/location";
 import { formatDistance, sortByDistance } from "../../utils/distance";
 
@@ -41,6 +42,7 @@ export default function Home({ reviews = [] }) {
   const navigate = useNavigate();
   const { coords } = useUserLocation();
   const { user } = useAuth();
+  const location = useLocation();
   const featuredGyms = coords ? sortByDistance(mockGyms, coords) : mockGyms;
 
   function handleSearch(event) {
@@ -209,6 +211,7 @@ export default function Home({ reviews = [] }) {
             {!user && (
               <Link
                 to="/login"
+                state={loginState(location)}
                 className="rounded-lg border border-primary px-8 py-3 font-semibold text-primary transition-colors hover:bg-green-50"
               >
                 Log in

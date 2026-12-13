@@ -1,75 +1,66 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import Button from "../../components/Button";
 import Card from "../../components/Card";
+import ErrorMessage from "../../components/ErrorMessage";
 import Input from "../../components/Input";
 import { useAuth } from "../../context/auth";
-import { getPlan } from "../../data/mockPlans";
-import { mockUsers } from "../../data/mockUsers";
+import { validateEmail } from "../../utils/validation";
 
-const previewUsers = [...new Map(mockUsers.map((user) => [user.role, user])).values()];
-const demoMembers = mockUsers.filter((user) => user.role === "Member");
+function loginError(error) {
+  if (error.status === 401) return "That email and password don't match an account. Check both and try again.";
+  if (error.status === 403) return "This account has been deactivated. Contact Vigor support for help.";
+  return error.message;
+}
 
+// GuestOnly redirects once login() succeeds.
 export default function Login() {
-  const [notice, setNotice] = useState("");
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
-  const navigate = useNavigate();
   const { state } = useLocation();
 
-  function handleSubmit(event) {
+  function clearError(event) {
+    const { name } = event.target;
+    setErrors((current) => ({ ...current, [name]: "", form: "" }));
+  }
+
+  async function handleSubmit(event) {
     event.preventDefault();
     const { email, password } = event.currentTarget.elements;
-    // Demo sign-in: any password works for the sample accounts below.
-    if (login(email.value)) {
-      navigate(state?.from ?? "/gyms", { replace: true });
+    const found = {
+      email: validateEmail(email.value),
+      password: password.value ? "" : "Enter your password.",
+    };
+    setErrors(found);
+    if (found.email || found.password) {
+      (found.email ? email : password).focus();
       return;
     }
-    password.value = "";
-    setNotice("No account matches that email. Try one of the demo accounts below.");
+
+    setSubmitting(true);
+    try {
+      await login({ email: email.value.trim(), password: password.value });
+    } catch (error) {
+      setErrors({ form: loginError(error) });
+      setSubmitting(false);
+    }
   }
 
   return (
-    <section className="mx-auto grid max-w-4xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:py-16">
+    <section className="mx-auto max-w-xl px-4 py-10 sm:px-6 lg:py-16">
       <Card className="sm:p-8">
         <h1 className="text-3xl font-bold text-primary">Log in to Vigor</h1>
-        <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
-          <Input label="Email" name="email" type="email" autoComplete="username" required />
-          <Input label="Password" name="password" type="password" autoComplete="current-password" required />
-          <Button type="submit">Log in</Button>
-          {notice && <p role="status" className="text-sm text-danger">{notice}</p>}
+        <form className="mt-6 grid gap-4" onSubmit={handleSubmit} onChange={clearError} noValidate>
+          <Input label="Email" name="email" type="email" autoComplete="username" required error={errors.email} />
+          <Input label="Password" name="password" type="password" autoComplete="current-password" required error={errors.password} />
+          {errors.form && <ErrorMessage message={errors.form} />}
+          <Button type="submit" disabled={submitting}>{submitting ? "Logging in…" : "Log in"}</Button>
         </form>
-        <div className="mt-5 rounded-lg bg-background p-4 text-sm">
-          <p className="font-medium">Demo accounts (any password)</p>
-          <ul className="mt-2 grid gap-1 text-muted">
-            {demoMembers.map((user) => (
-              <li key={user.user_id}>
-                {user.email} · <span className="text-text">{getPlan(user.plan_id).name} plan</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="mt-6 border-t border-border pt-5">
-          <Link to="/register" className="text-sm font-semibold text-primary underline hover:text-primary-hover">
-            First time using Vigor?
-          </Link>
-        </div>
-      </Card>
-
-      <Card className="self-start sm:p-8">
-        <h2 className="text-xl font-bold text-primary">Preview a user role</h2>
-        <p className="mt-2 text-sm text-muted">Explore with sample accounts. No password required.</p>
-        <ul className="mt-5 grid gap-2">
-          {previewUsers.map(({ role }) => (
-            <li key={role}>
-              <Link
-                to={`/preview/${role.toLowerCase()}`}
-                className="block rounded-lg border border-border px-4 py-3 font-medium text-primary hover:bg-green-50"
-              >
-                Preview as {role}
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <p className="mt-6 border-t border-border pt-5 text-sm text-muted">
+          First time using Vigor?{" "}
+          <Link to="/register" state={state} className="font-semibold text-primary underline">Create an account</Link>
+        </p>
       </Card>
     </section>
   );

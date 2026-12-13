@@ -13,7 +13,9 @@ import Dashboard from "./pages/admin/Dashboard";
 
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
-import RolePreview from "./pages/auth/RolePreview";
+import StaffPreview from "./pages/auth/StaffPreview";
+import GuestOnly from "./components/GuestOnly";
+import RequireRole from "./components/RequireRole";
 import { mockMaintenanceRequests } from "./data/mockMaintenanceRequests";
 import { mockReviews } from "./data/mockReviews";
 import { mockUsers } from "./data/mockUsers";
@@ -77,15 +79,25 @@ function App() {
               <Route path="/gyms" element={<Gyms />} />
               <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} reviews={reviews} onAddReview={addReview} />} />
               <Route path="/pricing" element={<Pricing />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/preview/:role" element={<RolePreview requests={requests} onResolve={resolveRequest} />} />
+
+              {/* Signed-out visitors only */}
+              <Route element={<GuestOnly />}>
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+              </Route>
+
+              {/* Staff only */}
+              <Route element={<RequireRole role="Staff" />}>
+                <Route path="/preview/staff" element={<StaffPreview requests={requests} onResolve={resolveRequest} />} />
+              </Route>
             </Route>
 
-            {/* Admin layout */}
-            <Route path="/admin" element={<AdminLayout />}>
-              <Route index element={<Dashboard requests={requests} reviews={reviews} />} />
+            {/* Admin layout, admins only */}
+            <Route element={<RequireRole role="Admin" />}>
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<Dashboard requests={requests} reviews={reviews} />} />
               </Route>
+            </Route>
 
             {/* Fallback */}
             <Route path="*" element={<h1>404 - Page Not Found</h1>} />

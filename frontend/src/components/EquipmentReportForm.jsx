@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Button from "./Button";
 import Card from "./Card";
+import { useAuth } from "../context/auth";
 
 export default function EquipmentReportForm({ gym, equipment, onReport }) {
   const [message, setMessage] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const { user } = useAuth();
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -57,7 +59,7 @@ export default function EquipmentReportForm({ gym, equipment, onReport }) {
             </label>
             <Button type="submit" className="justify-self-start">Submit report</Button>
             <p role="status" className={message ? "text-sm" : "sr-only"}>{message}</p>
-            {submitted && <Link to="/preview/staff" className="text-sm font-semibold text-primary underline">Open the Staff queue</Link>}
+            {submitted && user?.role === "Staff" && <Link to="/preview/staff" className="text-sm font-semibold text-primary underline">Open the Staff queue</Link>}
           </form>
         )}
       </details>

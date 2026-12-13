@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import SessionNotice from "../components/SessionNotice";
 
 // Jump to #section links (like /#section) and start new pages at the top.
 function useScrollOnNavigate() {
@@ -23,6 +24,7 @@ export default function PublicLayout() {
     <div className="min-h-screen flex flex-col">
 
       <Navbar />
+      <SessionNotice />
 
       <main className="flex-1">
         <Outlet />

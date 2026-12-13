@@ -6,6 +6,7 @@ import Card from "./Card";
 import { useAuth } from "../context/auth";
 import { canWriteReviews, reviewPlan } from "../data/mockPlans";
 import { mockUsers } from "../data/mockUsers";
+import { loginState } from "../utils/authRedirect";
 
 const MAX_COMMENT = 1000;
 const ratingLabels = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
@@ -101,7 +102,7 @@ function WriteReview({ user, alreadyReviewed, onSubmit }) {
   if (!user) {
     return (
       <p className="mt-4 rounded-lg bg-background p-4 text-sm text-muted">
-        <Link to="/login" state={{ from: location.pathname }} className="font-semibold text-primary underline">
+        <Link to="/login" state={loginState(location)} className="font-semibold text-primary underline">
           Log in
         </Link>{" "}
         to write a review.

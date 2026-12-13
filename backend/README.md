@@ -57,13 +57,16 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
 
 ## Authentication & Authorization
 
-- **Token format:** Stateless JWTs returned by `POST /api/auth/register` and `POST /api/auth/login` as `{"token": "<jwt>", "user": { ... }}`.
+- **Access token:** a JWT that lasts 15 minutes. `POST /api/auth/register`, `/login`, and `/refresh` return it as `{"token": "<jwt>", "user": { ... }}`.
+- **Refresh token:** an `HttpOnly` cookie named `vigor_refresh`, set by the same endpoints. `POST /api/auth/refresh` exchanges it for a new access token and replaces the cookie.
+- **Sessions:** each login is a row in `UserSessions` and ends after 30 days without a refresh. `Staff` and `Admin` must also log in again 90 days after their last login. The limits are constants in `sessions.py`.
+- **Allowed origins:** refresh and logout reject browser requests from origins that aren't in `CORS_ORIGINS`.
 - **Protected routes:** Require `Authorization: Bearer <token>`.
 - **Roles:**
   - `Member` — public users; scoped to their own profile, reviews, maintenance requests, and check-ins.
   - `Staff` — municipal staff; scoped to their assigned `entity_id`.
   - `Admin` — platform-wide access.
-- **Account deactivation:** `DELETE /api/users/me` (`Member`) and `DELETE /api/users/{user_id}` (`Admin`) soft-deactivate accounts (`is_active = FALSE`). Deactivated users are blocked from logging in; because JWTs are stateless, clients should discard tokens on `204` responses from logout or self-deactivation.
+- **Account deactivation:** `DELETE /api/users/me` (`Member`) and `DELETE /api/users/{user_id}` (`Admin`) soft-deactivate accounts (`is_active = FALSE`). Deactivated users can't log in and their sessions are revoked. A JWT they already hold works until it expires, up to 15 minutes later. Changing a password logs out all other devices the same way.
 
 ---
 
@@ -79,11 +82,11 @@ Database and validation errors are mapped to standard HTTP status codes:
 
 ---
 
-## API Surface (57 Endpoints + Health)
+## API Surface (58 Endpoints + Health)
 
 Full schemas and live request testing are available at `/docs`.
 
-1. **Auth & Users** — register, login, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, admin deactivation, and municipal staff management.
+1. **Auth & Users** — register, login, refresh, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, admin deactivation, and municipal staff management.
 2. **Municipal Entities** — public listing/detail and admin CRUD/deactivation.
 3. **Outdoor Gyms** — public search & filtering (name, address, entity, equipment, minimum rating, lat/lng radius), gym detail with ratings & maintenance summaries, and staff/admin CRUD.
 4. **Equipment & Inventory** — public catalog & gym inventory, admin equipment type management, and staff-scoped inventory CRUD.

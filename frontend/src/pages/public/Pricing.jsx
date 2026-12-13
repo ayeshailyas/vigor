@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Check, Dumbbell, Leaf, Trophy } from "lucide-react";
 import PaymentModal from "../../components/PaymentModal";
 import { useAuth } from "../../context/auth";
 import { fullPrice, mockPlans, planPrice, YEARLY_DISCOUNT } from "../../data/mockPlans";
+import { loginState } from "../../utils/authRedirect";
 
 const icons = { leaf: Leaf, dumbbell: Dumbbell, trophy: Trophy };
 
@@ -12,11 +13,12 @@ export default function Pricing() {
   const [selectedPlan, setSelectedPlan] = useState(null);
   const { user, changePlan } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const activePlanId = user?.plan_id;
 
   function choosePlan(plan) {
     if (user) setSelectedPlan(plan);
-    else navigate("/login", { state: { from: "/pricing" } });
+    else navigate("/login", { state: loginState(location) });
   }
 
   return (
