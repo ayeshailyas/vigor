@@ -1,6 +1,6 @@
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 import bcrypt
 import jwt
 from dotenv import load_dotenv
@@ -15,6 +15,7 @@ if not JWT_SECRET:
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_MINUTES = 15  # sessions.py keeps users logged in beyond this
+TEMP_PASSWORD_DAYS = 7
 BCRYPT_SALT_ROUNDS = int(os.getenv("BCRYPT_SALT_ROUNDS", 10))
 
 bearer_scheme = HTTPBearer()
@@ -32,12 +33,22 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
     except ValueError:
         return False
 
-def create_access_token(user_id: int, role: str, entity_id: Optional[int]) -> str:
+def generate_temporary_password() -> str:
+    """For example kw7m-9RtB-x3qH. Leaves out characters that are easy to mix up."""
+    letters = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+    digits = "23456789"
+    while True:
+        chars = [secrets.choice(letters + digits) for _ in range(12)]
+        if any(c in letters for c in chars) and any(c in digits for c in chars):
+            return "-".join("".join(chars[i:i + 4]) for i in range(0, 12, 4))
+
+def create_access_token(user: dict) -> str:
     payload = {
-        "sub": str(user_id),
-        "user_id": user_id,
-        "role": role,
-        "entity_id": entity_id,
+        "sub": str(user["user_id"]),
+        "user_id": user["user_id"],
+        "role": user["role"],
+        "entity_id": user["entity_id"],
+        "must_change_password": bool(user["must_change_password"]),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRATION_MINUTES),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -52,6 +63,7 @@ def get_current_user(
             "user_id": payload["user_id"],
             "role": payload["role"],
             "entity_id": payload.get("entity_id"),
+            "must_change_password": payload.get("must_change_password", False),
         }
     except jwt.ExpiredSignatureError:
         raise HTTPException(
@@ -64,12 +76,18 @@ def get_current_user(
             detail="Invalid authentication token",
         )
 
-def require_roles(*allowed_roles: str):
+def require_roles(*allowed_roles: str, allow_temporary_password: bool = False):
+    """People with a temporary password can't do anything until they replace it."""
     def role_checker(current_user: dict = Depends(get_current_user)) -> dict:
         if current_user["role"] not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions",
+            )
+        if current_user["must_change_password"] and not allow_temporary_password:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Choose your own password to continue",
             )
         return current_user
 

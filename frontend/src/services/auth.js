@@ -29,5 +29,7 @@ export const authService = {
     return logoutRequest;
   },
 
+  changePassword: (passwords) => api.put("/api/users/me/password", passwords),
+
   hasPendingLogout: () => localStorage.getItem(PENDING_LOGOUT_KEY) !== null,
 };

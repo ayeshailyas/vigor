@@ -1,5 +1,6 @@
-import { CreditCard, Dumbbell, LayoutDashboard, Wrench } from "lucide-react";
+import { CreditCard, Dumbbell, LayoutDashboard, Users, Wrench } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
+import { useAuth } from "../context/auth";
 import { loadStaffData } from "../services/dashboardData";
 
 const links = [
@@ -8,7 +9,9 @@ const links = [
   { to: "/staff/gyms", label: "Gyms & equipment", icon: Dumbbell },
   { to: "/staff/subscription", label: "Subscription", icon: CreditCard },
 ];
+const managerLinks = [...links, { to: "/staff/team", label: "Team", icon: Users }];
 
 export default function StaffLayout() {
-  return <DashboardLayout title="Employee dashboard" links={links} load={loadStaffData} />;
+  const { user } = useAuth();
+  return <DashboardLayout title="Employee dashboard" links={user.is_manager ? managerLinks : links} load={loadStaffData} />;
 }

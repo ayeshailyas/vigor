@@ -44,11 +44,15 @@ All paths are inside `frontend/src/`.
 | File | Responsibility |
 |---|---|
 | `pages/auth/Login.jsx` | Login form and its error messages |
+| `pages/auth/Account.jsx` | Changes a password, or replaces a temporary one |
 | `pages/auth/Register.jsx` | Registration form and its error messages |
 | `components/PasswordChecklist.jsx` | Password rules that tick off as the user types |
 | `components/LogoutButton.jsx` | Logs out and goes to the home page |
 | `components/SessionNotice.jsx` | Banner explaining why the user was signed out |
-| `components/RequireRole.jsx` | Limits routes to one role |
+| `components/RequireRole.jsx` | Limits routes to one role, or to anyone signed in |
+| `components/RequireOwnPassword.jsx` | Sends people with a temporary password to `/account` |
+| `components/dashboard/AccountManager.jsx` | Lists accounts, with adding, resetting passwords, and deactivating |
+| `components/dashboard/TemporaryPasswordDialog.jsx` | Shows a new temporary password once |
 | `components/GuestOnly.jsx` | Wraps `/login` and `/register`, and redirects signed-in users |
 | `context/AuthProvider.jsx` | Holds the session and the auth actions |
 | `context/auth.js` | `AuthContext`, the `useAuth()` hook, and `dashboardPath()`, which maps a role to its dashboard |
@@ -69,7 +73,9 @@ The backend side is in `backend/auth.py` (access tokens), `backend/sessions.py` 
 | `POST /api/auth/refresh` | Cookie | Get a new access token | `200 { token, user }` and new cookie | `401` session ended, `403` deactivated account |
 | `POST /api/auth/logout` | Cookie | End the session | `204`, cookie removed | – |
 
-Registration always creates a `Member`. The request can't choose a role.
+Registration always creates a `Member`. The request can't choose a role. See [Accounts for staff and admins](#accounts-for-staff-and-admins) for the rest.
+
+`user` includes `role`, `is_manager`, and `must_change_password`.
 
 ## AuthProvider
 
@@ -81,6 +87,8 @@ Registration always creates a `Member`. The request can't choose a role.
 | `status` | `loading` (restoring a session), `authenticated`, or `anonymous` |
 | `register(details)` | Creates the account and signs in. Throws `ApiError` on failure |
 | `login({ email, password })` | Signs in. Throws `ApiError` on failure |
+| `changePassword({ current_password, new_password })` | Changes the password. Throws `ApiError` on failure |
+| `temporaryPassword` | The temporary password just used to log in, so the person doesn't retype it. Kept in memory only |
 | `logout()` | Clears the session |
 | `notice`, `dismissNotice()` | Message shown by `SessionNotice` |
 | `loggedOut` | `true` after the user logs out, so guarded pages go to `/` instead of `/login` |
@@ -111,11 +119,44 @@ return <p>Hi, {user.first_name}</p>;
 
 **Other tabs:** logging in or out in one tab updates the others through the browser's `storage` event on `vigor.session`.
 
+## Accounts for staff and admins
+
+Only members can register. Everyone else gets an account from someone who is allowed to create it:
+
+| Account | Who can create and manage it |
+|---|---|
+| First admin | `python create_admin.py`, run once from `backend/` |
+| Other admins | Any admin, at `/admin/admins` |
+| Managers and staff | Admins for any city, at `/admin/municipalities`. Managers for their own city, at `/staff/team` |
+
+A manager is a `Staff` account with `is_manager` set. Managers can't see other cities' accounts or create admins. Nobody can deactivate, reset, or demote themselves, so the last admin can't be removed.
+
+| Endpoint | Who | What it does |
+|---|---|---|
+| `GET /api/admins` | Admin | List admins |
+| `POST /api/admins` | Admin | Create an admin |
+| `GET /api/municipal-entities/{entity_id}/staff` | Admin, that city's staff | List staff |
+| `POST /api/municipal-entities/{entity_id}/staff` | Admin, that city's managers | Create a staff account, or a manager with `is_manager: true` |
+| `PATCH /api/municipal-entities/{entity_id}/staff/{user_id}` | Admin, that city's managers | Set `is_manager` |
+| `POST /api/users/{user_id}/reset-password` | Admin, managers for their city's staff | Issue a new temporary password and end the user's sessions |
+| `DELETE /api/users/{user_id}` | Admin, managers for their city's staff | Deactivate an account |
+
+The endpoints that change accounts check the caller's role in the database rather than trusting the access token, so a demoted or deactivated person loses this power immediately.
+
+### Temporary passwords
+
+1. Creating an account or resetting a password returns `temporary_password` once. Only its hash is stored, so nobody can look it up later.
+2. The creator shares it. Vigor doesn't send email.
+3. The person logs in with it at `/login`. `RequireOwnPassword` keeps them on `/account` until they choose their own password. The backend also refuses their other protected requests.
+4. They land on their dashboard, and the temporary password stops working.
+
+A temporary password lasts 7 days (`TEMP_PASSWORD_DAYS` in `backend/auth.py`). After that, login says it has expired and someone has to reset it. `Users.temp_password_expires_at` is set while a password is temporary.
+
 ## Validation
 
-The frontend checks these when the form is submitted. The backend enforces the same rules in `validate_email` and `validate_password` in `backend/main.py`. **Change both places together.**
+The frontend checks these when the form is submitted. The backend enforces the same rules in `validate_email` and `validate_password` in `backend/validation.py`. **Change both places together.**
 
-The backend also applies the email and password rules when an admin creates a staff account, the email rules when a user updates their profile, and the password rules when a user changes their password.
+The backend also checks emails when an account is created for someone else or a profile is updated, and passwords when they're changed.
 
 | Field | Rule |
 |---|---|
@@ -134,7 +175,9 @@ These checks confirm that an email looks valid, not that the address exists.
 |---|---|---|
 | `/`, `/gyms`, `/gyms/:id`, `/for-cities` | Everyone, no login needed | – |
 | `/login`, `/register` | Signed-out visitors | Redirected as described below |
-| `/staff` and its subpages | Staff | Signed out: `/login`. Other roles: their own page |
+| `/account` | Anyone signed in | `/login` |
+| `/staff/team` | Managers | Other staff: `/staff` |
+| `/staff` and its other subpages | Staff | Signed out: `/login`. Other roles: their own page |
 | `/admin` and its subpages | Admin | Signed out: `/login`. Other roles: their own page |
 
 After signing in:
@@ -177,7 +220,7 @@ A session ends when:
 - The user is Staff or Admin and 90 days have passed since they last logged in.
 - The user logs out, which affects only that browser.
 - The password changes. This ends every session except the one making the change.
-- The account is deactivated.
+- The account is deactivated, or someone resets its password.
 
 The limits are constants at the top of `backend/sessions.py`, and the access token lifetime is in `backend/auth.py`.
 
@@ -199,6 +242,7 @@ The backend also checks the `Origin` of refresh and logout requests. Every addre
 | Invalid field | A message under that field, and focus moves to the first one |
 | Wrong email or password | "That email and password don't match an account. Check both and try again." |
 | Email already registered | "An account with this email already exists. Log in instead, or use a different email." |
+| Expired temporary password | "Your temporary password has expired. Ask the person who set up your account for a new one." |
 | Deactivated account | "This account has been deactivated. Contact Vigor support for help." |
 | Server unreachable | "We can't reach Vigor right now. Check your connection and try again." |
 | Server error (5xx) | "Something went wrong on our end. Please try again in a few minutes." |
@@ -210,5 +254,7 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **Access tokens can't be revoked.** After a logout, deactivation, or role change, an access token that was already issued works for up to 15 minutes.
 - **A role change shows in the app after a page reload.** The backend applies it within 15 minutes either way.
 - **An idle page doesn't notice that its session ended** until it makes a request that needs login.
+- **There's no "Forgot password?" link.** It needs an email service. Until then, an admin or manager resets passwords for staff. Members have no page for this, but an admin can call the reset endpoint.
+- **Deactivated accounts can't be reactivated** from the app, and their email can't be used for a new account.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.
 - **Reviews are still sample data.** They use user IDs that overlap with real accounts, so a real user may see "(you)" on a sample review.

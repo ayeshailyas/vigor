@@ -39,7 +39,7 @@ export default function Navbar() {
           {user ? (
             <div className="flex items-center gap-3">
               <span className="text-sm">
-                {user.first_name}
+                <Link to="/account" className="font-medium hover:text-primary hover:underline">{user.first_name}</Link>
                 {dashboard && (
                   <Link
                     to={dashboard}

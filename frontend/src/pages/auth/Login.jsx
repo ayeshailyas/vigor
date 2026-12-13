@@ -13,7 +13,7 @@ const seedAccounts = import.meta.env.DEV ? {
   password: "VigorDev123!",
   users: [
     { label: "Admin", email: "avery.quinn@vigor.example" },
-    { label: "Employee, Rivermark", email: "priya.shah@rivermark.example" },
+    { label: "City manager, Rivermark", email: "priya.shah@rivermark.example" },
     { label: "Employee, Cedar Hollow", email: "luis.ortega@cedarhollow.example" },
     { label: "Member", email: "maya.chen@example.com" },
   ],
@@ -21,7 +21,6 @@ const seedAccounts = import.meta.env.DEV ? {
 
 function loginError(error) {
   if (error.status === 401) return "That email and password don't match an account. Check both and try again.";
-  if (error.status === 403) return "This account has been deactivated. Contact Vigor support for help.";
   return error.message;
 }
 
@@ -68,7 +67,6 @@ export default function Login() {
     <section className={`mx-auto grid gap-6 px-4 py-10 sm:px-6 lg:py-16 ${seedAccounts ? "max-w-4xl lg:grid-cols-2" : "max-w-xl"}`}>
       <Card className="sm:p-8">
         <h1 className="text-3xl font-bold text-primary">Log in to Vigor</h1>
-        <p className="mt-2 text-sm text-muted">Members, city employees, and admins all log in here.</p>
         <form className="mt-6 grid gap-4" onSubmit={handleSubmit} onChange={clearError} noValidate>
           <Input label="Email" name="email" type="email" autoComplete="username" required error={errors.email} />
           <Input label="Password" name="password" type="password" autoComplete="current-password" required error={errors.password} />
@@ -78,6 +76,10 @@ export default function Login() {
         <p className="mt-6 border-t border-border pt-5 text-sm text-muted">
           First time using Vigor?{" "}
           <Link to="/register" state={state} className="font-semibold text-primary underline">Create an account</Link>
+        </p>
+        <p className="mt-3 text-sm text-muted">
+          Work for a city or parks department? Your manager or Vigor sets up your account.{" "}
+          <Link to="/for-cities" className="font-semibold text-primary underline">See Vigor for cities</Link>
         </p>
       </Card>
 

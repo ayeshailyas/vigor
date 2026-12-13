@@ -54,7 +54,7 @@ export default function DashboardLayout({ title, links, load }) {
         </nav>
 
         <div className="hidden border-t border-white/15 p-5 text-sm lg:block">
-          <p className="font-semibold">{user.first_name} {user.last_name}</p>
+          <Link to="/account" className="font-semibold hover:underline">{user.first_name} {user.last_name}</Link>
           <p className="truncate text-green-200">{data?.entity?.entity_name ?? user.email}</p>
           <div className="mt-4 grid gap-2 text-green-100">
             <Link to="/" className="flex items-center gap-2 hover:text-white">

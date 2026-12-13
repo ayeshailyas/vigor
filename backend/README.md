@@ -49,7 +49,15 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
    uvicorn main:app --reload
    ```
 
-5. **Verify:**
+5. **Create the first admin** (new databases without the seed data, such as production):
+
+   ```bash
+   python create_admin.py
+   ```
+
+   It stops if an admin already exists. After that, admins add others from the dashboard.
+
+6. **Verify:**
    - Health check: `GET http://127.0.0.1:8000/api/health`
    - Interactive OpenAPI / Swagger docs: `http://127.0.0.1:8000/docs`
 
@@ -64,7 +72,8 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
 - **Protected routes:** Require `Authorization: Bearer <token>`.
 - **Roles:**
   - `Member` — public users; scoped to their own profile, reviews, maintenance requests, and check-ins.
-  - `Staff` — municipal staff; scoped to their assigned `entity_id`.
+  - `Staff` — municipal staff; scoped to their assigned `entity_id`. Staff with `is_manager` set are managers, who also manage the staff accounts in their own municipality.
+  - New admin, manager, and staff accounts get a temporary password that lasts 7 days. Until it's replaced, the account can only change its password or log out.
   - `Admin` — platform-wide access.
 - **Account deactivation:** `DELETE /api/users/me` (`Member`) and `DELETE /api/users/{user_id}` (`Admin`) soft-deactivate accounts (`is_active = FALSE`). Deactivated users can't log in and their sessions are revoked. A JWT they already hold works until it expires, up to 15 minutes later. Changing a password logs out all other devices the same way.
 
@@ -82,11 +91,11 @@ Database and validation errors are mapped to standard HTTP status codes:
 
 ---
 
-## API Surface (62 Endpoints + Health)
+## API Surface (66 Endpoints + Health)
 
 Full schemas and live request testing are available at `/docs`.
 
-1. **Auth & Users** — register, login, refresh, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, admin deactivation, and municipal staff management.
+1. **Auth & Users** — register, login, refresh, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, and account management: admins and managers create accounts, reset passwords, and deactivate accounts within their reach.
 2. **Municipal Entities** — public listing/detail and admin CRUD/deactivation.
 3. **Outdoor Gyms** — public search & filtering (name, address, entity, equipment, minimum rating, lat/lng radius), gym detail with ratings & maintenance summaries, and staff/admin CRUD.
 4. **Equipment & Inventory** — public catalog & gym inventory, admin equipment type management, and staff-scoped inventory CRUD.

@@ -43,9 +43,11 @@ erDiagram
     INT entity_id FK "NULL unless Staff"
     VARCHAR(255) email UK
     VARCHAR(255) password_hash
+    TIMESTAMP temp_password_expires_at "NULL unless temporary"
     VARCHAR(100) first_name
     VARCHAR(100) last_name
     VARCHAR(20) role "Member, Staff, Admin"
+    BOOLEAN is_manager "Staff only"
     BOOLEAN is_active
     TIMESTAMP created_at
     TIMESTAMP updated_at
