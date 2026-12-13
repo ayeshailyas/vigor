@@ -83,6 +83,10 @@ export default function AuthProvider({ children }) {
     setSession(signedIn({ ...user, must_change_password: 0 }));
   }
 
+  async function updateProfile(details) {
+    setSession(signedIn(await authService.updateProfile(details)));
+  }
+
   // Sign out here right away, then have the backend end the session.
   function logout() {
     endSession();
@@ -98,7 +102,7 @@ export default function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, status, notice, loggedOut, temporaryPassword, register, login, changePassword, logout, dismissNotice }}
+      value={{ user, status, notice, loggedOut, temporaryPassword, register, login, changePassword, updateProfile, logout, dismissNotice }}
     >
       {children}
     </AuthContext.Provider>

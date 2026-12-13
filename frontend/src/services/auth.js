@@ -31,5 +31,7 @@ export const authService = {
 
   changePassword: (passwords) => api.put("/api/users/me/password", passwords),
 
+  updateProfile: (details) => api.put("/api/users/me", details),
+
   hasPendingLogout: () => localStorage.getItem(PENDING_LOGOUT_KEY) !== null,
 };

@@ -31,10 +31,29 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
    Workbench: File > Open SQL Script, then Execute (lightning icon). Command line: `mysql -u root -p < schema.sql` and so on.
 3. Check: `USE vigor; SHOW TABLES;` shows 15 tables, plus 4 views.
    Already have an older `vigor` database? See [Updating an existing database](#updating-an-existing-database).
-4. Reload from scratch: run `dev_reset.sql`, then step 2 again.
-5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` (Member), `priya.shah@rivermark.example` (manager, Rivermark), `luis.ortega@cedarhollow.example` (Staff, Cedar Hollow), `avery.quinn@vigor.example` (Admin).
+4. To start over with fresh seed data, see [Rebuilding your local database](#rebuilding-your-local-database).
+5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` and `ayesha.ilyas@gmail.com` (Members; Ayesha has the most activity), `priya.shah@rivermark.example` (manager, Rivermark), `luis.ortega@cedarhollow.example` (Staff, Cedar Hollow), `nina.brooks@nycfitness.example` (manager, New York City), `avery.quinn@vigor.example` (Admin). The New York City gyms are placed at real parks, but their equipment and activity are invented.
 
-Seed data is not repeatable; on a populated database it fails on primary keys. Never load it into production. use it in local only
+Seed dates count back from the day you load them, so activity always looks recent. Seed data is not repeatable; on a populated database it fails on primary keys. Never load it into production. use it in local only
+
+## Rebuilding your local database
+
+**This deletes everything in your local `vigor` database**, including accounts you've created, and loads the seed data again. To pick up a new migration and keep your data, see [Updating an existing database](#updating-an-existing-database) instead.
+
+From the project root, on macOS or Linux:
+
+```bash
+cd database/scripts
+(echo "DROP DATABASE IF EXISTS vigor;"; cat schema.sql indexes.sql views.sql functions.sql seed.sql) | mysql -h localhost -u root -p --default-character-set=utf8mb4
+```
+
+Enter your MySQL root password when asked. It worked if no error is printed, and it's safe to run again. Never change `-h localhost` to a hosted database's address.
+
+If you get `command not found: mysql`, use the full path. On macOS that's usually `/usr/local/mysql/bin/mysql`.
+
+In Workbench, connect to your local server, run `DROP DATABASE IF EXISTS vigor;`, then repeat step 2 of [Local setup](#local-setup).
+
+Afterwards, log in to the app again.
 
 ## Updating an existing database
 
@@ -97,5 +116,5 @@ No credentials in Git. The frontend never connects to MySQL. Never return `passw
 | `Error 1044` on `CREATE DATABASE` | Host user lacks the privilege; remove that line and select your database                   |
 | `Error 1418` creating functions     | Binary logging on a managed host; ask for `log_bin_trust_function_creators` or `SUPER` |
 | `Error 1061` duplicate index        | `indexes.sql` was run twice                                                              |
-| `Error 1062` on seed                | Seed already loaded; run `dev_reset.sql` first                                           |
+| `Error 1062` on seed                | Seed already loaded; see [Rebuilding your local database](#rebuilding-your-local-database) |
 | Procedures fail to create             | Run with Workbench or the `mysql` client so `DELIMITER` works                          |

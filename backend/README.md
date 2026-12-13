@@ -103,4 +103,4 @@ Full schemas and live request testing are available at `/docs`.
 6. **Maintenance** — member issue submission & soft cancellation, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
 7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality). Also plan requests: cities ask for a plan publicly, and an admin approves (creating the municipality and a pending subscription) or declines.
 8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment confirmation (auto-activates pending subscriptions).
-9. **Check-ins** — member gym check-ins, member check-in history, and staff/admin gym check-in logs.
+9. **Check-ins** — member gym check-ins (one per gym per hour, otherwise `409`), member check-in history, and staff/admin gym check-in logs.

@@ -7,6 +7,6 @@ export default function RequireOwnPassword() {
   const { user } = useAuth();
   const { pathname } = useLocation();
 
-  if (user?.must_change_password && pathname !== "/account") return <Navigate to="/account" replace />;
+  if (user?.must_change_password && pathname !== "/choose-password") return <Navigate to="/choose-password" replace />;
   return <Outlet />;
 }

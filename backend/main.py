@@ -81,6 +81,7 @@ def require_trusted_origin(request: Request):
 # Returned for the signed-in user by register, login, refresh, and /api/users/me.
 USER_COLUMNS = """
     user_id, entity_id, email, first_name, last_name, role, is_active, is_manager,
+    created_at,
     temp_password_expires_at IS NOT NULL AS must_change_password
 """
 
@@ -153,7 +154,7 @@ def register(body: dict, request: Request, response: Response):
         new_user_id = cursor.lastrowid
         cursor.execute(
             f"""
-            SELECT {USER_COLUMNS}, created_at
+            SELECT {USER_COLUMNS}
             FROM Users
             WHERE user_id = %s
             """,
@@ -323,7 +324,7 @@ def get_my_profile(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             f"""
-            SELECT {USER_COLUMNS}, created_at, updated_at
+            SELECT {USER_COLUMNS}, updated_at
             FROM Users
             WHERE user_id = %s
             """,
@@ -375,7 +376,7 @@ def update_my_profile(
 
         cursor.execute(
             f"""
-            SELECT {USER_COLUMNS}, created_at, updated_at
+            SELECT {USER_COLUMNS}, updated_at
             FROM Users
             WHERE user_id = %s
             """,
@@ -598,7 +599,7 @@ def insert_account(
     )
     cursor.execute(
         f"""
-        SELECT {USER_COLUMNS}, temp_password_expires_at, created_at
+        SELECT {USER_COLUMNS}, temp_password_expires_at
         FROM Users
         WHERE user_id = %s
         """,
@@ -611,7 +612,7 @@ def list_admins(current_user: dict = Depends(require_roles("Admin"))):
     with transaction() as cursor:
         cursor.execute(
             f"""
-            SELECT {USER_COLUMNS}, temp_password_expires_at, created_at
+            SELECT {USER_COLUMNS}, temp_password_expires_at
             FROM Users
             WHERE role = 'Admin'
             ORDER BY last_name, first_name
@@ -1721,10 +1722,12 @@ def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT review_id, gym_id, rating, comment, created_at, updated_at
-            FROM Reviews
-            WHERE user_id = %s
-            ORDER BY created_at DESC
+            SELECT r.review_id, r.gym_id, g.gym_name, r.rating, r.comment,
+                   r.created_at, r.updated_at
+            FROM Reviews r
+            JOIN OutdoorGyms g ON g.gym_id = r.gym_id
+            WHERE r.user_id = %s
+            ORDER BY r.created_at DESC, r.review_id DESC
             """,
             (current_user["user_id"],),
         )
@@ -1992,11 +1995,14 @@ def list_my_maintenance_requests(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT request_id, gym_id, equipment_type_id, description,
-                   request_status, status_notes, submitted_at, resolved_at
-            FROM MaintenanceRequests
-            WHERE user_id = %s
-            ORDER BY submitted_at DESC
+            SELECT mr.request_id, mr.gym_id, g.gym_name, mr.equipment_type_id,
+                   et.equipment_name, mr.description, mr.request_status,
+                   mr.status_notes, mr.submitted_at, mr.resolved_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            LEFT JOIN EquipmentTypes et ON et.equipment_type_id = mr.equipment_type_id
+            WHERE mr.user_id = %s
+            ORDER BY mr.submitted_at DESC, mr.request_id DESC
             """,
             (current_user["user_id"],),
         )
@@ -3503,44 +3509,43 @@ def create_checkin(
     gym_id: int,
     current_user: dict = Depends(require_roles("Member")),
 ):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
+    with transaction() as cursor:
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s AND is_active = TRUE",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+
+        # Scanning the same QR code twice shouldn't count as two visits.
         cursor.execute(
             """
-            INSERT INTO Checkins (user_id, gym_id)
-            SELECT %s, g.gym_id
-            FROM OutdoorGyms g
-            WHERE g.gym_id = %s AND g.is_active = TRUE
+            SELECT checkin_id
+            FROM Checkins
+            WHERE user_id = %s AND gym_id = %s AND checked_in_at > NOW() - INTERVAL 1 HOUR
+            LIMIT 1
             """,
             (current_user["user_id"], gym_id),
         )
-        if cursor.rowcount == 0:
-            conn.rollback()
-            raise HTTPException(status_code=404, detail="Gym not found or inactive")
-        conn.commit()
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=409,
+                detail="You already checked in here within the last hour",
+            )
 
-        new_checkin_id = cursor.lastrowid
+        cursor.execute(
+            "INSERT INTO Checkins (user_id, gym_id) VALUES (%s, %s)",
+            (current_user["user_id"], gym_id),
+        )
         cursor.execute(
             """
             SELECT checkin_id, user_id, gym_id, checked_in_at
             FROM Checkins
             WHERE checkin_id = %s
             """,
-            (new_checkin_id,),
+            (cursor.lastrowid,),
         )
         return cursor.fetchone()
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
 
 @app.get("/api/users/me/checkins")
@@ -3552,10 +3557,11 @@ def list_my_checkins(current_user: dict = Depends(require_roles("Member"))):
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT checkin_id, gym_id, checked_in_at
-            FROM Checkins
-            WHERE user_id = %s
-            ORDER BY checked_in_at DESC, checkin_id DESC
+            SELECT c.checkin_id, c.gym_id, g.gym_name, c.checked_in_at
+            FROM Checkins c
+            JOIN OutdoorGyms g ON g.gym_id = c.gym_id
+            WHERE c.user_id = %s
+            ORDER BY c.checked_in_at DESC, c.checkin_id DESC
             """,
             (current_user["user_id"],),
         )

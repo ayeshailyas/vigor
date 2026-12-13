@@ -5,6 +5,7 @@ import heroImage from "../../assets/hero-outdoor-gym.jpg";
 import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
 import { mockGyms } from "../../data/mockGyms";
 import { mockInventory } from "../../data/mockInventory";
+import { mockReviews } from "../../data/mockReviews";
 import LocationPrompt from "../../components/LocationPrompt";
 import LocationStatus from "../../components/LocationStatus";
 import { useAuth } from "../../context/auth";
@@ -30,14 +31,14 @@ const steps = [
   },
 ];
 
-function averageRating(reviews, gymId) {
-  const gymReviews = reviews.filter((review) => review.gym_id === gymId);
+function averageRating(gymId) {
+  const gymReviews = mockReviews.filter((review) => review.gym_id === gymId);
   if (gymReviews.length === 0) return null;
   const total = gymReviews.reduce((sum, review) => sum + review.rating, 0);
   return { average: total / gymReviews.length, count: gymReviews.length };
 }
 
-export default function Home({ reviews = [] }) {
+export default function Home() {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { coords } = useUserLocation();
@@ -158,7 +159,7 @@ export default function Home({ reviews = [] }) {
 
           <div className="mt-10 grid gap-6 md:grid-cols-3">
             {featuredGyms.map((gym) => {
-              const rating = averageRating(reviews, gym.gym_id);
+              const rating = averageRating(gym.gym_id);
               const equipmentCount = mockInventory.filter((item) => item.gym_id === gym.gym_id).length;
 
               return (
