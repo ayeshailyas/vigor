@@ -1,17 +1,15 @@
-import { Building2, CreditCard, Inbox, LayoutDashboard, QrCode, Receipt, Tags, Users, Wrench } from "lucide-react";
+import { Building2, ClipboardCheck, CreditCard, Dumbbell, LayoutDashboard, Tags, Users } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
 import { loadAdminData } from "../services/dashboardData";
 
 const links = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/admin/requests", label: "Plan requests", icon: Inbox },
-  { to: "/admin/subscriptions", label: "Subscriptions", icon: CreditCard },
-  { to: "/admin/payments", label: "Payments", icon: Receipt },
-  { to: "/admin/plans", label: "Plans", icon: Tags },
+  { to: "/admin/onboarding", label: "Onboarding", icon: ClipboardCheck },
   { to: "/admin/municipalities", label: "Municipalities", icon: Building2 },
-  { to: "/admin/check-in-codes", label: "Check-in codes", icon: QrCode },
-  { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
+  { to: "/admin/gyms", label: "Gyms", icon: Dumbbell },
+  { to: "/admin/billing", label: "Billing", icon: CreditCard },
   { to: "/admin/admins", label: "Admins", icon: Users },
+  { to: "/admin/plans", label: "Plans", icon: Tags },
 ];
 
 export default function AdminLayout() {

@@ -6,14 +6,25 @@ import StatusBadge from "../../components/dashboard/StatusBadge";
 import Table from "../../components/dashboard/Table";
 import { formatDate, formatMoney } from "../../utils/format";
 
+// Why the rest of the dashboard is closed, by subscription status.
+const lockedReasons = {
+  Pending: "Your subscription hasn't started yet. Your dashboard opens once the first payment is received.",
+  Suspended: "Your subscription is suspended, so the rest of your dashboard is closed. Pay anything outstanding, then contact Vigor to resume it.",
+};
+const noSubscription = "Your municipality doesn't have a subscription, so the rest of your dashboard is closed. Contact Vigor to start one.";
+
 export default function Subscription() {
   const { data } = useOutletContext();
-  const { current, payments, subscriptions } = data;
+  const { current, locked, payments, subscriptions } = data;
   const others = subscriptions.filter((item) => item !== current);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Subscription" description="Your municipality's Vigor plan. Contact Vigor to change it." />
+
+      {locked && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-4">{lockedReasons[current?.subscription_status] ?? noSubscription}</p>
+      )}
 
       <Card>
         {current ? (

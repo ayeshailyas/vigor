@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
+import Button from "../../components/Button";
 import Card from "../../components/Card";
 import Input from "../../components/Input";
 import FormDialog from "../../components/dashboard/FormDialog";
+import GymDialog from "../../components/dashboard/GymDialog";
+import GymStatusDialog from "../../components/dashboard/GymStatusDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import Select from "../../components/dashboard/Select";
@@ -20,10 +23,12 @@ function availableTypes(gym, equipmentTypes) {
 
 export default function Gyms() {
   const { data, reload } = useOutletContext();
-  const { equipmentTypes, gyms } = data;
+  const { entity, equipmentTypes, gyms } = data;
   // { gym, item } while editing, or { gym } while adding.
   const [editing, setEditing] = useState(null);
   const [removing, setRemoving] = useState(null);
+  // The open gym dialog: { type: "save" | "status", gym }. No gym means a new one.
+  const [gymDialog, setGymDialog] = useState(null);
 
   async function saveItem({ equipment_type_id, quantity, condition_status }) {
     const path = `/api/gyms/${editing.gym.gym_id}/inventory`;
@@ -40,7 +45,9 @@ export default function Gyms() {
 
   return (
     <div>
-      <PageHeader title="Gyms & equipment" description="Keep each gym's equipment list and conditions up to date." />
+      <PageHeader title="Gyms & equipment" description="Add your gyms, and keep each one's equipment list up to date.">
+        <Button onClick={() => setGymDialog({ type: "save" })}>Add gym</Button>
+      </PageHeader>
 
       {gyms.length === 0 && <p className="text-muted">Your municipality has no gyms yet.</p>}
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -51,9 +58,15 @@ export default function Gyms() {
                 <h2 className="text-lg font-bold text-primary">{gym.gym_name}</h2>
                 <p className="text-sm text-muted">{gym.address}{!gym.is_active && " · Closed"}</p>
               </div>
-              {availableTypes(gym, equipmentTypes).length > 0 && (
-                <RowAction onClick={() => setEditing({ gym })}>Add equipment</RowAction>
-              )}
+              <div className="flex gap-4">
+                <RowAction onClick={() => setGymDialog({ type: "save", gym })} aria-label={`Edit ${gym.gym_name}`}>Edit</RowAction>
+                <RowAction
+                  danger={Boolean(gym.is_active)} onClick={() => setGymDialog({ type: "status", gym })}
+                  aria-label={`${gym.is_active ? "Close" : "Reopen"} ${gym.gym_name}`}
+                >
+                  {gym.is_active ? "Close" : "Reopen"}
+                </RowAction>
+              </div>
             </div>
             <Table headers={["Equipment", "Quantity", "Condition", "Actions"]} empty="No equipment listed yet.">
               {gym.inventory.map((item) => (
@@ -70,10 +83,19 @@ export default function Gyms() {
                 </tr>
               ))}
             </Table>
+            {availableTypes(gym, equipmentTypes).length > 0 && (
+              <div className="mt-2"><RowAction onClick={() => setEditing({ gym })}>Add equipment</RowAction></div>
+            )}
           </Card>
         ))}
       </div>
 
+      {gymDialog?.type === "save" && (
+        <GymDialog entity={entity} gym={gymDialog.gym} gyms={gyms} onSaved={reload} onClose={() => setGymDialog(null)} />
+      )}
+      {gymDialog?.type === "status" && (
+        <GymStatusDialog gym={gymDialog.gym} onSaved={reload} onClose={() => setGymDialog(null)} />
+      )}
       {editing && (
         <FormDialog
           title={editing.item ? `${editing.item.equipment_name} at ${editing.gym.gym_name}` : `Add equipment to ${editing.gym.gym_name}`}

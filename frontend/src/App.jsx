@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import PublicLayout from "./layouts/PublicLayout";
@@ -16,13 +15,11 @@ import CheckIn from "./pages/public/CheckIn";
 import ForCities from "./pages/public/ForCities";
 
 import Dashboard from "./pages/admin/Dashboard";
-import PlanRequests from "./pages/admin/PlanRequests";
-import Subscriptions from "./pages/admin/Subscriptions";
-import Payments from "./pages/admin/Payments";
+import Onboarding from "./pages/admin/Onboarding";
+import Billing from "./pages/admin/Billing";
 import Plans from "./pages/admin/Plans";
 import Municipalities from "./pages/admin/Municipalities";
-import AdminMaintenance from "./pages/admin/Maintenance";
-import CheckinCodes from "./pages/admin/CheckinCodes";
+import AdminGyms from "./pages/admin/Gyms";
 import Admins from "./pages/admin/Admins";
 
 import StaffOverview from "./pages/staff/Overview";
@@ -39,31 +36,10 @@ import Settings from "./pages/account/Settings";
 import ChoosePassword from "./pages/auth/ChoosePassword";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
-import { mockMaintenanceRequests } from "./data/mockMaintenanceRequests";
-import { mockUsers } from "./data/mockUsers";
 import AuthProvider from "./context/AuthProvider";
 import LocationProvider from "./context/LocationProvider";
 
-const demoMember = mockUsers[0];
-
 function App() {
-  const [requests, setRequests] = useState(mockMaintenanceRequests);
-
-  function submitRequest(report) {
-    const submittedAt = new Date().toISOString();
-    setRequests((current) => [
-      {
-        ...report,
-        request_id: Math.max(0, ...current.map((request) => request.request_id)) + 1,
-        user_id: demoMember.user_id,
-        request_status: "Pending",
-        submitted_at: submittedAt,
-        resolved_at: null,
-      },
-      ...current,
-    ]);
-  }
-
   return (
     <AuthProvider>
       <LocationProvider>
@@ -75,7 +51,7 @@ function App() {
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/gyms" element={<Gyms />} />
-                <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} />} />
+                <Route path="/gyms/:id" element={<GymDetails />} />
                 {/* Where a gym's QR code leads */}
                 <Route path="/gyms/:id/check-in" element={<CheckIn />} />
                 <Route path="/for-cities" element={<ForCities />} />
@@ -103,14 +79,18 @@ function App() {
               <Route element={<RequireRole role="Admin" />}>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<Dashboard />} />
-                  <Route path="requests" element={<PlanRequests />} />
-                  <Route path="subscriptions" element={<Subscriptions />} />
-                  <Route path="payments" element={<Payments />} />
-                  <Route path="plans" element={<Plans />} />
+                  <Route path="onboarding" element={<Onboarding />} />
                   <Route path="municipalities" element={<Municipalities />} />
-                  <Route path="check-in-codes" element={<CheckinCodes />} />
-                  <Route path="maintenance" element={<AdminMaintenance />} />
+                  <Route path="billing" element={<Billing />} />
+                  <Route path="gyms" element={<AdminGyms />} />
                   <Route path="admins" element={<Admins />} />
+                  <Route path="plans" element={<Plans />} />
+                  {/* Old links to pages that were merged or removed */}
+                  <Route path="requests" element={<Navigate to="/admin/onboarding" replace />} />
+                  <Route path="subscriptions" element={<Navigate to="/admin/billing" replace />} />
+                  <Route path="payments" element={<Navigate to="/admin/billing" replace />} />
+                  <Route path="maintenance" element={<Navigate to="/admin" replace />} />
+                  <Route path="check-in-codes" element={<Navigate to="/admin/gyms" replace />} />
                 </Route>
               </Route>
 

@@ -2,16 +2,15 @@ import StatusBadge from "./StatusBadge";
 import Table from "./Table";
 import { billingPeriod, formatDate, formatMoney, isOverdue } from "../../utils/format";
 
-// With renderAction (admins) it also shows which municipality each payment is for.
-export default function PaymentTable({ payments, renderAction }) {
+export default function PaymentTable({ payments, showCity = false, renderAction }) {
   return (
     <Table
-      headers={[...(renderAction ? ["Municipality"] : []), "Billing period", "Amount", "Status", "Paid on", "Reference", ...(renderAction ? ["Actions"] : [])]}
+      headers={[...(showCity ? ["Municipality"] : []), "Billing period", "Amount", "Status", "Paid on", "Reference", ...(renderAction ? ["Actions"] : [])]}
       empty="No payments to show."
     >
       {payments.map((payment) => (
         <tr key={payment.payment_id}>
-          {renderAction && (
+          {showCity && (
             <td>
               <p className="font-medium">{payment.entity_name}</p>
               <p className="text-xs text-muted">{payment.plan_name}</p>
