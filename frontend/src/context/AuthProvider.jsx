@@ -1,50 +1,52 @@
 import { useEffect, useState } from "react";
 import { mockUsers } from "../data/mockUsers";
+import { api } from "../services/api";
+import { loadSession, saveSession, SESSION_EXPIRED } from "../utils/session";
 import { AuthContext } from "./auth";
 
-// Demo sign-in only: looks accounts up in mock data and keeps the session in
-// localStorage. Replace with the backend's auth endpoints when they're wired up.
-
-const SESSION_KEY = "vigor.session";
-const PLANS_KEY = "vigor.plans";
-
-function load(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
+// Real accounts sign in through the backend. The sample members in mockUsers
+// still work without it.
 
 export default function AuthProvider({ children }) {
-  const [userId, setUserId] = useState(() => load(SESSION_KEY, null));
-  // Plan changes made on the pricing page, keyed by user_id.
-  const [planChanges, setPlanChanges] = useState(() => load(PLANS_KEY, {}));
+  const [session, setSession] = useState(loadSession);
 
   useEffect(() => {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(userId));
-    localStorage.setItem(PLANS_KEY, JSON.stringify(planChanges));
-  }, [userId, planChanges]);
+    const signOut = () => {
+      saveSession(null);
+      setSession(null);
+    };
+    window.addEventListener(SESSION_EXPIRED, signOut);
+    return () => window.removeEventListener(SESSION_EXPIRED, signOut);
+  }, []);
 
-  const account = mockUsers.find((user) => user.user_id === userId);
-  const user = account ? { ...account, plan_id: planChanges[account.user_id] ?? account.plan_id } : null;
+  const account = session?.token
+    ? session.user
+    : mockUsers.find((member) => member.user_id === session);
+  const user = account ? { ...account, isDemo: !session?.token } : null;
 
-  function login(email) {
-    const match = mockUsers.find((item) => item.email.toLowerCase() === email.trim().toLowerCase());
-    if (match) setUserId(match.user_id);
-    return Boolean(match);
+  // Saved right away, not in an effect: the next page's requests need the token.
+  function updateSession(next) {
+    saveSession(next);
+    setSession(next);
+  }
+
+  async function login(email, password) {
+    const demo = mockUsers.find((member) => member.email === email.trim().toLowerCase());
+    if (demo) {
+      updateSession(demo.user_id);
+      return demo;
+    }
+    const { token, user: signedIn } = await api.post("/api/auth/login", { email, password });
+    updateSession({ token, user: signedIn });
+    return signedIn;
   }
 
   function logout() {
-    setUserId(null);
-  }
-
-  function changePlan(planId) {
-    if (user) setPlanChanges((current) => ({ ...current, [user.user_id]: planId }));
+    updateSession(null);
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, changePlan }}>
+    <AuthContext.Provider value={{ user, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

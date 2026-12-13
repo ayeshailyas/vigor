@@ -1,26 +1,38 @@
 import { useState } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import PublicLayout from "./layouts/PublicLayout";
 import AdminLayout from "./layouts/AdminLayout";
+import StaffLayout from "./layouts/StaffLayout";
+import RequireRole from "./components/RequireRole";
 
 import Home from "./pages/public/Home";
 import Gyms from "./pages/public/Gyms";
 import GymDetails from "./pages/public/GymDetails";
-import Pricing from "./pages/public/Pricing";
+import ForCities from "./pages/public/ForCities";
 
 import Dashboard from "./pages/admin/Dashboard";
+import PlanRequests from "./pages/admin/PlanRequests";
+import Subscriptions from "./pages/admin/Subscriptions";
+import Payments from "./pages/admin/Payments";
+import Plans from "./pages/admin/Plans";
+import Municipalities from "./pages/admin/Municipalities";
+import AdminMaintenance from "./pages/admin/Maintenance";
+
+import StaffOverview from "./pages/staff/Overview";
+import StaffMaintenance from "./pages/staff/Maintenance";
+import StaffGyms from "./pages/staff/Gyms";
+import StaffSubscription from "./pages/staff/Subscription";
 
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
-import RolePreview from "./pages/auth/RolePreview";
 import { mockMaintenanceRequests } from "./data/mockMaintenanceRequests";
 import { mockReviews } from "./data/mockReviews";
 import { mockUsers } from "./data/mockUsers";
 import AuthProvider from "./context/AuthProvider";
 import LocationProvider from "./context/LocationProvider";
 
-const demoMember = mockUsers.find((user) => user.role === "Member");
+const demoMember = mockUsers[0];
 
 function App() {
   const [requests, setRequests] = useState(mockMaintenanceRequests);
@@ -56,15 +68,6 @@ function App() {
     ]);
   }
 
-  function resolveRequest(requestId) {
-    const resolvedAt = new Date().toISOString();
-    setRequests((current) => current.map((request) => (
-      request.request_id === requestId && request.request_status === "Pending"
-        ? { ...request, request_status: "Resolved", resolved_at: resolvedAt }
-        : request
-    )));
-  }
-
   return (
     <AuthProvider>
       <LocationProvider>
@@ -76,16 +79,31 @@ function App() {
               <Route path="/" element={<Home reviews={reviews} />} />
               <Route path="/gyms" element={<Gyms />} />
               <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} reviews={reviews} onAddReview={addReview} />} />
-              <Route path="/pricing" element={<Pricing />} />
+              <Route path="/for-cities" element={<ForCities />} />
+              {/* Old links to the removed pricing page */}
+              <Route path="/pricing" element={<Navigate to="/for-cities" replace />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
-              <Route path="/preview/:role" element={<RolePreview requests={requests} onResolve={resolveRequest} />} />
             </Route>
 
-            {/* Admin layout */}
-            <Route path="/admin" element={<AdminLayout />}>
-              <Route index element={<Dashboard requests={requests} reviews={reviews} />} />
-              </Route>
+            {/* Admin dashboard */}
+            <Route path="/admin" element={<RequireRole role="Admin"><AdminLayout /></RequireRole>}>
+              <Route index element={<Dashboard />} />
+              <Route path="requests" element={<PlanRequests />} />
+              <Route path="subscriptions" element={<Subscriptions />} />
+              <Route path="payments" element={<Payments />} />
+              <Route path="plans" element={<Plans />} />
+              <Route path="municipalities" element={<Municipalities />} />
+              <Route path="maintenance" element={<AdminMaintenance />} />
+            </Route>
+
+            {/* Employee dashboard */}
+            <Route path="/staff" element={<RequireRole role="Staff"><StaffLayout /></RequireRole>}>
+              <Route index element={<StaffOverview />} />
+              <Route path="maintenance" element={<StaffMaintenance />} />
+              <Route path="gyms" element={<StaffGyms />} />
+              <Route path="subscription" element={<StaffSubscription />} />
+            </Route>
 
             {/* Fallback */}
             <Route path="*" element={<h1>404 - Page Not Found</h1>} />

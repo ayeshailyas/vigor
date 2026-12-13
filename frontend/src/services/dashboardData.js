@@ -1,0 +1,106 @@
+import { api } from "./api";
+
+// The backend has a small database connection pool, so per-item requests go
+// out a few at a time.
+const BATCH_SIZE = 4;
+
+async function forEachItem(items, load) {
+  const results = [];
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    results.push(...await Promise.all(items.slice(i, i + BATCH_SIZE).map(load)));
+  }
+  return results;
+}
+
+// The subscription that matters today: one Active at most, else one waiting on something.
+function currentSubscription(subscriptions) {
+  return ["Active", "Suspended", "Pending"]
+    .map((status) => subscriptions.find((item) => item.subscription_status === status))
+    .find(Boolean) ?? null;
+}
+
+function withEquipmentNames(requests, equipmentTypes) {
+  const names = new Map(equipmentTypes.map((type) => [type.equipment_type_id, type.equipment_name]));
+  return requests.map((request) => ({
+    ...request,
+    equipment_name: names.get(request.equipment_type_id) ?? "Not specified",
+  }));
+}
+
+export async function loadAdminData() {
+  const [entityList, plans, paymentList, gyms, equipmentTypes, planRequests] = await Promise.all([
+    api.get("/api/municipal-entities"),
+    api.get("/api/subscription-plans"),
+    api.get("/api/payments"),
+    api.get("/api/gyms"),
+    api.get("/api/equipment-types"),
+    // null when a database doesn't have the PlanRequests table yet (migration 005),
+    // so the rest of the dashboard still works.
+    api.get("/api/plan-requests").catch(() => null),
+  ]);
+
+  const paths = entityList.flatMap(({ entity_id: id }) => [
+    `/api/municipal-entities/${id}/subscriptions`,
+    `/api/municipal-entities/${id}/staff`,
+    `/api/municipal-entities/${id}/maintenance-requests`,
+  ]);
+  const results = await forEachItem(paths, (path) => api.get(path));
+
+  const entities = entityList.map((entity, index) => {
+    const [subscriptions, staff, requests] = results.slice(index * 3, index * 3 + 3);
+    return {
+      ...entity,
+      subscriptions,
+      staff,
+      requests: requests.map((request) => ({ ...request, entity_name: entity.entity_name })),
+      current: currentSubscription(subscriptions),
+    };
+  });
+
+  const subscriptions = entities.flatMap((entity) => entity.subscriptions);
+  const payments = paymentList.map((payment) => {
+    const subscription = subscriptions.find((item) => item.subscription_id === payment.subscription_id);
+    return {
+      ...payment,
+      entity_id: subscription?.entity_id,
+      entity_name: subscription?.entity_name ?? "Inactive municipality",
+      plan_name: subscription?.plan_name ?? "—",
+      subscription_status: subscription?.subscription_status,
+    };
+  });
+
+  return {
+    entities,
+    planRequests,
+    plans,
+    gyms,
+    subscriptions,
+    payments,
+    requests: withEquipmentNames(entities.flatMap((entity) => entity.requests), equipmentTypes),
+  };
+}
+
+export async function loadStaffData(entityId) {
+  const base = `/api/municipal-entities/${entityId}`;
+  const [entity, gymList, requests, equipmentTypes] = await Promise.all([
+    api.get(base),
+    api.get(`${base}/gyms`),
+    api.get(`${base}/maintenance-requests`),
+    api.get("/api/equipment-types"),
+  ]);
+  const [subscriptions, payments] = await Promise.all([
+    api.get(`${base}/subscriptions`),
+    api.get(`${base}/payments`),
+  ]);
+  const inventories = await forEachItem(gymList, (gym) => api.get(`/api/gyms/${gym.gym_id}/inventory`));
+
+  return {
+    entity,
+    equipmentTypes,
+    subscriptions,
+    payments,
+    current: currentSubscription(subscriptions),
+    gyms: gymList.map((gym, index) => ({ ...gym, inventory: inventories[index] })),
+    requests: withEquipmentNames(requests, equipmentTypes),
+  };
+}

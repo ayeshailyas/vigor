@@ -1,44 +1,83 @@
-import StatCard from "../../components/admin/StatCard";
-import MaintenanceTable from "../../components/admin/MaintenanceTable";
-import GymOverview from "../../components/admin/GymOverview";
-import RecentActivity from "../../components/admin/RecentActivity";
-import { mockGyms } from "../../data/mockGyms";
-import { isOpen } from "../../utils/adminData";
+import { Link, useOutletContext } from "react-router-dom";
+import Card from "../../components/Card";
+import GymOverview from "../../components/dashboard/GymOverview";
+import PageHeader from "../../components/dashboard/PageHeader";
+import StatCard from "../../components/dashboard/StatCard";
+import StatusBadge from "../../components/dashboard/StatusBadge";
+import { daysSince, formatMoney, isOpen, isOverdue } from "../../utils/format";
 
-export default function Dashboard({ requests, reviews }) {
-  const now = new Date();
-  const openReports = requests.filter(isOpen).length;
-  const resolvedThisMonth = requests.filter((request) => {
-    if (!request.resolved_at) return false;
-    const resolved = new Date(request.resolved_at);
-    return resolved.getMonth() === now.getMonth() && resolved.getFullYear() === now.getFullYear();
-  }).length;
-  const averageRating = reviews.length
-    ? (reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1)
-    : "—";
+const STALE_AFTER_DAYS = 7;
+
+function attentionItems({ entities, payments, planRequests, requests }) {
+  return [
+    ...(planRequests ?? []).filter((item) => item.request_status === "Pending").map((item) => ({
+      id: `plan-request-${item.plan_request_id}`,
+      status: "New",
+      text: `${item.city_name} wants to start the ${item.plan_name} plan`,
+      to: "/admin/requests",
+    })),
+    ...payments.filter((payment) => isOverdue(payment) || payment.payment_status === "Failed").map((payment) => ({
+      id: `payment-${payment.payment_id}`,
+      status: isOverdue(payment) ? "Overdue" : "Failed",
+      text: `${payment.entity_name}: ${formatMoney(payment.amount, payment.currency)} payment`,
+      to: "/admin/payments",
+    })),
+    ...entities.filter((entity) => entity.current?.subscription_status !== "Active").map((entity) => ({
+      id: `entity-${entity.entity_id}`,
+      status: entity.current?.subscription_status ?? "No subscription",
+      text: `${entity.entity_name} has no active subscription`,
+      to: "/admin/subscriptions",
+    })),
+    ...requests
+      .filter((request) => isOpen(request) && daysSince(request.submitted_at) >= STALE_AFTER_DAYS)
+      .map((request) => ({
+        id: `request-${request.request_id}`,
+        status: request.request_status,
+        text: `${request.gym_name}: report open for ${daysSince(request.submitted_at)} days`,
+        to: "/admin/maintenance",
+      })),
+  ];
+}
+
+export default function Dashboard() {
+  const { data } = useOutletContext();
+  const { entities, gyms, payments, requests, subscriptions } = data;
+  const active = subscriptions.filter((item) => item.subscription_status === "Active");
+  const monthlyRevenue = active.reduce((sum, item) => sum + Number(item.monthly_price), 0);
+  const unpaid = payments.filter((payment) => payment.payment_status === "Pending");
+  const attention = attentionItems(data);
 
   return (
-    <div className="space-y-6 p-6 lg:p-8">
-      <div>
-        <h1 className="text-3xl font-bold text-primary">Admin dashboard</h1>
-        <p className="mt-1 text-muted">Overview of gyms, maintenance reports, and reviews.</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Overview" description="Subscriptions, payments, and gym upkeep across every municipality." />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Outdoor gyms" value={mockGyms.length} />
-        <StatCard label="Open reports" value={openReports} note="Pending or in progress" />
-        <StatCard label="Resolved this month" value={resolvedThisMonth} />
-        <StatCard label="Average rating" value={averageRating} note={`${reviews.length} reviews`} />
+        <StatCard label="Monthly revenue" value={formatMoney(monthlyRevenue)} note="From active subscriptions" to="/admin/subscriptions" />
+        <StatCard label="Active subscriptions" value={active.length} note={`Of ${entities.length} municipalities`} to="/admin/subscriptions" />
+        <StatCard label="Unpaid charges" value={unpaid.length} note={`${unpaid.filter(isOverdue).length} overdue`} to="/admin/payments" />
+        <StatCard label="Open reports" value={requests.filter(isOpen).length} note={`Across ${gyms.length} gyms`} to="/admin/maintenance" />
       </div>
 
-      <MaintenanceTable requests={requests} />
+      <Card>
+        <h2 className="text-xl font-bold text-primary">Needs attention</h2>
+        {attention.length === 0 ? (
+          <p className="mt-4 text-muted">Nothing right now.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border text-sm">
+            {attention.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+                <span className="w-32"><StatusBadge status={item.status} /></span>
+                <span className="flex-1">{item.text}</span>
+                <Link to={item.to} className="font-semibold text-primary underline-offset-4 hover:underline">
+                  View<span className="sr-only"> {item.text}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="xl:col-span-2">
-          <GymOverview requests={requests} reviews={reviews} />
-        </div>
-        <RecentActivity requests={requests} reviews={reviews} />
-      </div>
+      <GymOverview gyms={gyms} entities={entities} requests={requests} />
     </div>
   );
 }

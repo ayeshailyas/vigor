@@ -14,7 +14,8 @@ INSERT INTO MunicipalEntities (entity_id, entity_name, contact_email, contact_ph
 INSERT INTO SubscriptionPlans (plan_id, plan_name, monthly_price, description, is_active) VALUES
 (1, 'Starter', 49.00, 'Listing and maintenance tools for a small recreation department.', TRUE),
 (2, 'Municipal', 149.00, 'Gym management, inventory, and maintenance workflow for a city department.', TRUE),
-(3, 'Legacy Pilot', 29.00, 'Retired pilot plan. Existing history stays; new purchases are closed.', FALSE);
+(3, 'Legacy Pilot', 29.00, 'Retired pilot plan. Existing history stays; new purchases are closed.', FALSE),
+(4, 'Regional', 399.00, 'For large cities and park districts with many gyms across several departments.', TRUE);
 
 INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_name, role, is_active) VALUES
 (1, NULL, 'maya.chen@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Maya', 'Chen', 'Member', TRUE),

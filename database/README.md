@@ -13,7 +13,7 @@ MySQL schema, test data, queries, views, procedures for Vigor.
 
 | File                                                                                            | Purpose                                                         |
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `schema.sql`                                                                                  | Creates database `vigor`, 12 tables and `schema_migrations` |
+| `schema.sql`                                                                                  | Creates database `vigor`, 13 tables and `schema_migrations` |
 | `indexes.sql`                                                                                 | Secondary indexes matched to `queries.sql`                    |
 | `views.sql`                                                                                   | 4 views                                                         |
 | `functions.sql`                                                                               | 2 functions, 2 procedures                                       |
@@ -29,7 +29,8 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 1. Install MySQL Server 8.4 and Workbench; confirm you can connect.
 2. Run in order, in one connection: `schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, then `seed.sql`.
    Workbench: File > Open SQL Script, then Execute (lightning icon). Command line: `mysql -u root -p < schema.sql` and so on.
-3. Check: `USE vigor; SHOW TABLES;` shows 13 tables;
+3. Check: `USE vigor; SHOW TABLES;` shows 14 tables;
+   Already have an older `vigor` database? Run `migrations/005_create_plan_requests.sql` to add `PlanRequests` without reloading.
 4. Reload from scratch: run `dev_reset.sql`, then step 2 again.
 5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` (Member), `priya.shah@rivermark.example` (Staff, Rivermark), `avery.quinn@vigor.example` (Admin).
 
@@ -42,6 +43,7 @@ Seed data is not repeatable; on a populated database it fails on primary keys. N
 - EquipmentTypes to EquipmentInventory: `RESTRICT`; to MaintenanceRequests: `SET NULL`.
 - Users to Reviews, MaintenanceRequests, MaintenanceUpdates, Checkins: `RESTRICT`. Deactivate with `is_active`.
 - MunicipalSubscriptions to Payments: `RESTRICT`.
+- SubscriptionPlans and MunicipalEntities to PlanRequests: `RESTRICT`.
 - `ON UPDATE CASCADE` everywhere except `Users.entity_id` and `MunicipalSubscriptions.entity_id`, which use `RESTRICT` (MySQL does not allow CASCADE on a column used in a CHECK or generated column).
 
 ## Business rules enforced in the database

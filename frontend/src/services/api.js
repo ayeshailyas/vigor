@@ -1,18 +1,31 @@
+import { getToken, SESSION_EXPIRED } from "../utils/session";
+
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
 async function request(endpoint, options = {}) {
+  const token = getToken();
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(token && { Authorization: `Bearer ${token}` }),
       ...options.headers,
     },
   });
 
   if (!response.ok) {
-    throw new Error(`API request failed: ${response.status}`);
+    if (response.status === 401 && token) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED));
+    }
+    // The backend explains most failures in `detail`.
+    const body = await response.json().catch(() => null);
+    const error = new Error(
+      typeof body?.detail === "string" ? body.detail : `API request failed: ${response.status}`,
+    );
+    error.status = response.status;
+    throw error;
   }
 
   if (response.status === 204) {

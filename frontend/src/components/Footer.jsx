@@ -8,7 +8,7 @@ const columns = [
     links: [
       { label: "Home", to: "/" },
       { label: "Find gyms", to: "/gyms" },
-      { label: "Pricing", to: "/pricing" },
+      { label: "For cities", to: "/for-cities" },
     ],
   },
   {

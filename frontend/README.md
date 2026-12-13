@@ -13,22 +13,22 @@ Open http://localhost:5173. Stop the server with `Ctrl + C`. Other commands: `np
 
 ### Connecting to the API
 
-Explore Gyms loads its gyms and equipment from the backend API, at `http://localhost:8000` by default. To use a different address, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL`. Without the API, Explore Gyms shows "Couldn't load gyms." The other pages still work because they use sample data for now.
-
-The FastAPI backend and MySQL database live on the `backend` branch and aren't merged into `main` yet.
+The app calls the backend API at `http://localhost:8000` by default. To use a different address, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL`. Without the API, Explore Gyms and the admin and employee dashboards don't work. The other pages fall back to sample data.
 
 ## Trying it out
 
-Login is a demo: it accepts any password for these sample accounts.
+These accounts come from `database/scripts/seed.sql` and all use the password `VigorDev123!`. While running `npm run dev`, the login page has a button for each.
 
-| Email                   | Plan    | Can write reviews?                     |
-| ----------------------- | ------- | -------------------------------------- |
-| `member1@example.com` | Plus    | Yes                                    |
-| `member2@example.com` | Starter | No, until upgraded on the Pricing page |
+| Email                             | Role                    | Opens    |
+| --------------------------------- | ----------------------- | -------- |
+| `avery.quinn@vigor.example`       | Admin                   | `/admin` |
+| `priya.shah@rivermark.example`    | Employee (Rivermark)    | `/staff` |
+| `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow) | `/staff` |
+| `maya.chen@example.com`           | Member                  | `/gyms`  |
 
-The checkout is a demo too and doesn't charge anything. Use test card `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC, and any 5-digit ZIP.
+Two demo members work without the backend and accept any password: `member1@example.com` and `member2@example.com`.
 
-**Live vs. sample data:** Explore Gyms uses the live API. Everything else (landing page gyms, gym details, reviews, equipment reports, login, plans, admin dashboard) uses sample data in `frontend/src/data/`. New reviews and reports disappear on refresh.
+**Live vs. sample data:** Explore Gyms, the For Cities page, gym details and equipment, equipment reports from real member accounts, and both dashboards use the API. Landing page gyms, reviews, and registration use sample data in `frontend/src/data/`, and new reviews disappear on refresh.
 
 ## Notes
 

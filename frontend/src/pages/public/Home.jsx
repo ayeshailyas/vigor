@@ -199,22 +199,36 @@ export default function Home({ reviews = [] }) {
             })}
           </div>
 
-          <div className="mt-12 flex flex-wrap justify-center gap-4">
-            <Link
-              to="/pricing"
-              className="rounded-lg bg-primary px-8 py-3 font-semibold text-white transition-colors hover:bg-primary-hover"
-            >
-              View plans
-            </Link>
-            {!user && (
+          {!user && (
+            <div className="mt-12 text-center">
               <Link
                 to="/login"
-                className="rounded-lg border border-primary px-8 py-3 font-semibold text-primary transition-colors hover:bg-green-50"
+                className="inline-block rounded-lg border border-primary px-8 py-3 font-semibold text-primary transition-colors hover:bg-green-50"
               >
                 Log in
               </Link>
-            )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* For cities */}
+      <section className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-8 px-4 py-16 sm:px-6">
+          <div className="max-w-2xl">
+            <p className="text-sm font-semibold uppercase tracking-wider text-success">For cities</p>
+            <h2 className="mt-2 text-3xl font-bold text-primary">Do you work for a city or parks department?</h2>
+            <p className="mt-3 text-muted">
+              Vigor is free for everyone who works out. Cities subscribe to manage their gyms, track
+              equipment, and handle repair reports.
+            </p>
           </div>
+          <Link
+            to="/for-cities"
+            className="rounded-lg bg-primary px-8 py-3 font-semibold text-white transition-colors hover:bg-primary-hover"
+          >
+            See Vigor for cities
+          </Link>
         </div>
       </section>
     </>

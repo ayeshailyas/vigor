@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import Button from "./Button";
 import Card from "./Card";
+import { useAuth } from "../context/auth";
+import { api } from "../services/api";
 
-export default function EquipmentReportForm({ gym, equipment, onReport }) {
+export default function EquipmentReportForm({ gym, equipment, isLive, onReport }) {
   const [message, setMessage] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  // Real reports need a real gym and a member account in the database.
+  const canSend = isLive && user?.role === "Member" && !user.isDemo;
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
@@ -16,20 +22,30 @@ export default function EquipmentReportForm({ gym, equipment, onReport }) {
       (type) => String(type.equipment_type_id) === fields.get("equipment"),
     );
 
-    setSubmitted(false);
     if (!equipmentType || !description) {
       setMessage("Select equipment and describe the issue.");
       return;
     }
 
-    onReport({
-      gym_id: gym.gym_id,
-      equipment_type_id: equipmentType.equipment_type_id,
-      description,
-    });
+    const report = { equipment_type_id: equipmentType.equipment_type_id, description };
+    if (canSend) {
+      setBusy(true);
+      setMessage("");
+      try {
+        await api.post(`/api/gyms/${gym.gym_id}/maintenance-requests`, report);
+      } catch (error) {
+        setMessage(error.status ? error.message : "Couldn't reach the server. Try again in a moment.");
+        return;
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      onReport({ ...report, gym_id: gym.gym_id });
+    }
     form.reset();
-    setSubmitted(true);
-    setMessage(`Report submitted for ${equipmentType.equipment_name} at ${gym.gym_name}.`);
+    setMessage(canSend
+      ? `Report sent for ${equipmentType.equipment_name} at ${gym.gym_name}. Thanks!`
+      : `Demo report added for ${equipmentType.equipment_name}. It wasn't sent to the city.`);
   }
 
   return (
@@ -41,7 +57,19 @@ export default function EquipmentReportForm({ gym, equipment, onReport }) {
           <p className="mt-3">This gym has no listed equipment to report.</p>
         ) : (
           <form className="mt-4 grid max-w-xl gap-4" onSubmit={handleSubmit}>
-            <p className="text-sm text-muted">Demo member report. Requests reset when you reload the page.</p>
+            {!canSend && (
+              <p className="text-sm text-muted">
+                This is a demo report and won't be sent.{" "}
+                {isLive && (
+                  <>
+                    <Link to="/login" state={{ from: pathname }} className="font-semibold text-primary underline">
+                      Log in with a member account
+                    </Link>{" "}
+                    to report it to the city.
+                  </>
+                )}
+              </p>
+            )}
             <label className="grid gap-2 text-sm font-medium">
               Equipment
               <select name="equipment" defaultValue="" required className="rounded-lg border border-border bg-surface px-4 py-2.5">
@@ -55,9 +83,8 @@ export default function EquipmentReportForm({ gym, equipment, onReport }) {
               Describe the issue
               <textarea name="description" rows={3} required className="rounded-lg border border-border px-4 py-2.5" />
             </label>
-            <Button type="submit" className="justify-self-start">Submit report</Button>
+            <Button type="submit" disabled={busy} className="justify-self-start">Submit report</Button>
             <p role="status" className={message ? "text-sm" : "sr-only"}>{message}</p>
-            {submitted && <Link to="/preview/staff" className="text-sm font-semibold text-primary underline">Open the Staff queue</Link>}
           </form>
         )}
       </details>
