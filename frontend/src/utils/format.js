@@ -5,7 +5,7 @@ export function isOpen(request) {
 }
 
 // The API sends dates as YYYY-MM-DD and timestamps in UTC without a zone.
-function parseDate(value) {
+export function parseDate(value) {
   if (value.length === 10) return new Date(`${value}T00:00:00`);
   return new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
 }
@@ -13,6 +13,18 @@ function parseDate(value) {
 export function formatDate(value) {
   if (!value) return "—";
   return parseDate(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+// "April 2026"
+export function formatMonth(value) {
+  return parseDate(value).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+// "Sat 18, 1:10 PM", for lists that already show the month.
+export function formatWeekdayTime(value) {
+  const date = parseDate(value);
+  const weekday = date.toLocaleDateString(undefined, { weekday: "short" });
+  return `${weekday} ${date.getDate()}, ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 export function daysSince(value) {

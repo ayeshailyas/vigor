@@ -44,13 +44,15 @@ All paths are inside `frontend/src/`.
 | File | Responsibility |
 |---|---|
 | `pages/auth/Login.jsx` | Login form and its error messages |
-| `pages/auth/Account.jsx` | Changes a password, or replaces a temporary one |
+| `pages/auth/ChoosePassword.jsx` | Replaces a temporary password |
+| `pages/account/Settings.jsx` | Edits name and email, changes the password, and deactivates the account |
 | `pages/auth/Register.jsx` | Registration form and its error messages |
 | `components/PasswordChecklist.jsx` | Password rules that tick off as the user types |
 | `components/LogoutButton.jsx` | Logs out and goes to the home page |
 | `components/SessionNotice.jsx` | Banner explaining why the user was signed out |
 | `components/RequireRole.jsx` | Limits routes to one role, or to anyone signed in |
-| `components/RequireOwnPassword.jsx` | Sends people with a temporary password to `/account` |
+| `components/RequireOwnPassword.jsx` | Sends people with a temporary password to `/choose-password` |
+| `components/PasswordForm.jsx` | The password form used by both pages |
 | `components/dashboard/AccountManager.jsx` | Lists accounts, with adding, resetting passwords, and deactivating |
 | `components/dashboard/TemporaryPasswordDialog.jsx` | Shows a new temporary password once |
 | `components/GuestOnly.jsx` | Wraps `/login` and `/register`, and redirects signed-in users |
@@ -75,7 +77,7 @@ The backend side is in `backend/auth.py` (access tokens), `backend/sessions.py` 
 
 Registration always creates a `Member`. The request can't choose a role. See [Accounts for staff and admins](#accounts-for-staff-and-admins) for the rest.
 
-`user` includes `role`, `is_manager`, and `must_change_password`.
+`user` includes `role`, `is_manager`, `must_change_password`, and `created_at` (the join date).
 
 ## AuthProvider
 
@@ -89,6 +91,7 @@ Registration always creates a `Member`. The request can't choose a role. See [Ac
 | `login({ email, password })` | Signs in. Throws `ApiError` on failure |
 | `changePassword({ current_password, new_password })` | Changes the password. Throws `ApiError` on failure |
 | `temporaryPassword` | The temporary password just used to log in, so the person doesn't retype it. Kept in memory only |
+| `updateProfile({ first_name, last_name, email })` | Saves the user's details. Throws `ApiError` on failure |
 | `logout()` | Clears the session |
 | `notice`, `dismissNotice()` | Message shown by `SessionNotice` |
 | `loggedOut` | `true` after the user logs out, so guarded pages go to `/` instead of `/login` |
@@ -147,7 +150,7 @@ The endpoints that change accounts check the caller's role in the database rathe
 
 1. Creating an account or resetting a password returns `temporary_password` once. Only its hash is stored, so nobody can look it up later.
 2. The creator shares it. Vigor doesn't send email.
-3. The person logs in with it at `/login`. `RequireOwnPassword` keeps them on `/account` until they choose their own password. The backend also refuses their other protected requests.
+3. The person logs in with it at `/login`. `RequireOwnPassword` keeps them on `/choose-password` until they choose their own password. The backend also refuses their other protected requests.
 4. They land on their dashboard, and the temporary password stops working.
 
 A temporary password lasts 7 days (`TEMP_PASSWORD_DAYS` in `backend/auth.py`). After that, login says it has expired and someone has to reset it. `Users.temp_password_expires_at` is set while a password is temporary.
@@ -175,7 +178,9 @@ These checks confirm that an email looks valid, not that the address exists.
 |---|---|---|
 | `/`, `/gyms`, `/gyms/:id`, `/for-cities` | Everyone, no login needed | – |
 | `/login`, `/register` | Signed-out visitors | Redirected as described below |
-| `/account` | Anyone signed in | `/login` |
+| `/choose-password` | Anyone with a temporary password | `/login`, or their landing page |
+| `/account/settings` | Anyone signed in | `/login` |
+| `/account`, `/account/reviews`, `/account/requests` | Members | Staff and admins: `/account/settings` |
 | `/staff/team` | Managers | Other staff: `/staff` |
 | `/staff` and its other subpages | Staff | Signed out: `/login`. Other roles: their own page |
 | `/admin` and its subpages | Admin | Signed out: `/login`. Other roles: their own page |
@@ -257,4 +262,3 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **There's no "Forgot password?" link.** It needs an email service. Until then, an admin or manager resets passwords for staff. Members have no page for this, but an admin can call the reset endpoint.
 - **Deactivated accounts can't be reactivated** from the app, and their email can't be used for a new account.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.
-- **Reviews are still sample data.** They use user IDs that overlap with real accounts, so a real user may see "(you)" on a sample review.

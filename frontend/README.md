@@ -28,7 +28,9 @@ These accounts come from `database/scripts/seed.sql` and all use the password `V
 
 You can also create a member account at `/register`. See [docs/authentication.md](docs/authentication.md) for how auth works.
 
-**Live vs. sample data:** login and registration, Explore Gyms, the For Cities page, gym details and equipment, equipment reports from members, and both dashboards use the API. Landing page gyms and reviews use sample data in `frontend/src/data/`, and new reviews disappear on refresh.
+**Live vs. sample data:** login and registration, Explore Gyms, the For Cities page, gym details, equipment, reviews, equipment reports from members, check-ins, the account pages, and both dashboards use the API. The landing page's gyms and ratings, and the "Reported issue" notes on gym pages, use sample data in `frontend/src/data/`.
+
+See [docs/account-pages.md](docs/account-pages.md) for the member account pages and QR check-in.
 
 ## Notes
 

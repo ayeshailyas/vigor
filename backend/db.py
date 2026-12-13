@@ -23,6 +23,8 @@ def get_connection():
                     "user": os.getenv("DB_USER"),
                     "password": os.getenv("DB_PASSWORD"),
                     "connection_timeout": 10,
+                    # The frontend reads every timestamp as UTC.
+                    "time_zone": "+00:00",
                 }
 
                 if os.getenv("DB_SSL", "true").lower() == "true":

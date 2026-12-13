@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
+import { QrCode } from "lucide-react";
 import Card from "../../components/Card";
 import EquipmentReportForm from "../../components/EquipmentReportForm";
 import LoadingSpinner from "../../components/LoadingSpinner";
@@ -9,7 +10,7 @@ import { mockInventory } from "../../data/mockInventory";
 import GymReviews from "../../components/GymReviews";
 import { api } from "../../services/api";
 
-export default function GymDetails({ requests, onReport, reviews, onAddReview }) {
+export default function GymDetails({ requests, onReport }) {
   const { id } = useParams();
   const { state } = useLocation();
   // { id, gym, equipment } from the API, or { id } alone when it couldn't be loaded.
@@ -47,6 +48,10 @@ export default function GymDetails({ requests, onReport, reviews, onAddReview })
           <h1 className="mt-4 text-4xl font-bold text-primary">{gym.gym_name}</h1>
           <p className="mt-2 text-muted">{gym.address}</p>
           <p className="mt-2">{gym.accessibility_info}</p>
+          <p className="mt-4 flex items-center gap-2 text-sm text-muted">
+            <QrCode className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            Working out here? Scan the QR code at the gym with your phone's camera to check in.
+          </p>
 
           <div className="mt-8 grid items-start gap-5 md:grid-cols-2">
             <Card>
@@ -74,7 +79,7 @@ export default function GymDetails({ requests, onReport, reviews, onAddReview })
               )}
             </Card>
 
-            <GymReviews gym={gym} reviews={reviews} onAddReview={onAddReview} />
+            <GymReviews key={gym.gym_id} gymId={gym.gym_id} />
           </div>
           <EquipmentReportForm key={gym.gym_id} gym={gym} equipment={equipment} isLive={Boolean(live?.gym)} onReport={onReport} />
         </>
