@@ -8,10 +8,10 @@
 |---|---|---|
 | `/account` | `pages/account/Activity.jsx`: totals, calendar, most visited gyms, history | `GET /api/users/me/checkins` |
 | `/account/reviews` | `pages/account/Reviews.jsx`: edit and delete reviews | `GET /api/users/me/reviews`, `PUT` and `DELETE /api/reviews/{review_id}` |
-| `/account/requests` | `pages/account/Requests.jsx`: follow and cancel maintenance requests | `GET /api/users/me/maintenance-requests`, `DELETE /api/maintenance-requests/{request_id}` |
+| `/account/requests` | `pages/account/Requests.jsx`: follow, update, and cancel maintenance requests | `GET /api/users/me/maintenance-requests`, `POST /api/maintenance-requests/{request_id}/updates`, `DELETE /api/maintenance-requests/{request_id}` |
 | `/account/settings` | `pages/account/Settings.jsx`: details, password, deactivation | `PUT` and `DELETE /api/users/me`, `PUT /api/users/me/password` |
 
-Staff and admins only have Settings, because check-ins, reviews, and requests are for members. Only Pending and In Progress requests can be cancelled.
+Staff and admins only have Settings, because check-ins, reviews, and requests are for members. Only Pending and In Progress requests can be cancelled. Reviews and requests can also be managed on each gym's page; see [Gym pages](gym-pages.md).
 
 `utils/checkins.js` works out the calendar, streak, and totals in the visitor's own time zone. Weeks start on Sunday. A streak counts weeks in a row with at least one check-in, and the current week doesn't break it until it's over.
 

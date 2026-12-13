@@ -244,7 +244,8 @@ CREATE TABLE Checkins (
     ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Audit trail of maintenance status changes (previous_status is NULL only for a first recorded status).
+-- History of a maintenance request: status changes by staff, and notes from members, which
+-- keep the status the same (previous_status is NULL only for a first recorded status).
 CREATE TABLE MaintenanceUpdates (
   update_id       INT         NOT NULL AUTO_INCREMENT,
   request_id      INT         NOT NULL,
