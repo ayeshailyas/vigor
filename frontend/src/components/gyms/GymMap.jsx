@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Circle, CircleMarker, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
@@ -89,9 +89,34 @@ function MapButton({ icon: Icon, children, ...props }) {
   );
 }
 
+// A gym's pin. Choosing it opens a small preview, which links to the gym's page.
+// Opening a preview can move the map, and rendering its pin again moves it again. So
+// pins skip renders caused by the map moving, or that would repeat forever.
+const GymPin = memo(function GymPin({ gym, linkTo }) {
+  const { latitude, longitude } = gym;
+  // A new array would count as the pin moving, even with the same numbers.
+  const position = useMemo(() => [latitude, longitude], [latitude, longitude]);
+
+  return (
+    <Marker position={position} icon={gymIcon} title={gym.gym_name} alt={gym.gym_name}>
+      <Popup minWidth={200} autoPanPaddingTopLeft={[10, 64]}>
+        <Link {...linkTo(gym)} className="block font-sans text-sm text-text!">
+          <span className="block text-base font-semibold text-primary">{gym.gym_name}</span>
+          <span className="mt-1 block text-muted">{gym.address}</span>
+          <span className="mt-2 flex items-center justify-between gap-3">
+            <GymRating gym={gym} />
+            {gym.distance !== undefined && <span>{formatDistance(gym.distance)} away</span>}
+          </span>
+          <span className="mt-3 block font-semibold text-primary underline">View details</span>
+        </Link>
+      </Popup>
+    </Marker>
+  );
+});
+
 // Shows `gyms`, the filtered results, out of `allGyms`. Every gym needs
-// coordinates, and `allGyms` can't be empty. A pin opens a small preview, which
-// links to the gym's page. `within` is the distance filter in miles.
+// coordinates, and `allGyms` can't be empty. `within` is the distance filter in miles.
+// `linkTo` has to stay the same function between renders.
 export default function GymMap({ gyms, allGyms, within, linkTo }) {
   const { coords } = useUserLocation();
   const [map, setMap] = useState(null);
@@ -192,21 +217,7 @@ export default function GymMap({ gyms, allGyms, within, linkTo }) {
           )}
 
           <GymClusters>
-          {gyms.map((gym) => (
-            <Marker key={gym.gym_id} position={[gym.latitude, gym.longitude]} icon={gymIcon} title={gym.gym_name} alt={gym.gym_name}>
-              <Popup minWidth={200} autoPanPaddingTopLeft={[10, 64]}>
-                <Link {...linkTo(gym)} className="block font-sans text-sm text-text!">
-                  <span className="block text-base font-semibold text-primary">{gym.gym_name}</span>
-                  <span className="mt-1 block text-muted">{gym.address}</span>
-                  <span className="mt-2 flex items-center justify-between gap-3">
-                    <GymRating gym={gym} />
-                    {gym.distance !== undefined && <span>{formatDistance(gym.distance)} away</span>}
-                  </span>
-                  <span className="mt-3 block font-semibold text-primary underline">View details</span>
-                </Link>
-              </Popup>
-            </Marker>
-          ))}
+            {gyms.map((gym) => <GymPin key={gym.gym_id} gym={gym} linkTo={linkTo} />)}
           </GymClusters>
         </MapContainer>
 
