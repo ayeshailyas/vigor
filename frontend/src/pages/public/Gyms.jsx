@@ -6,7 +6,7 @@ import "leaflet/dist/leaflet.css";
 import pinUrl from "leaflet/dist/images/marker-icon.png";
 import pinRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
 import shadowUrl from "leaflet/dist/images/marker-shadow.png";
-import { mockGyms } from "../../data/mockGyms";
+import { api } from "../../services/api";
 
 const gymIcon = icon({
   iconUrl: pinUrl,
@@ -18,7 +18,15 @@ const gymIcon = icon({
   shadowSize: [41, 41],
 });
 
-// Keep all matching pins visible when the search changes.
+function hasCoordinates(gym) {
+  return (
+    Number.isFinite(gym.latitude) &&
+    Number.isFinite(gym.longitude) &&
+    Math.abs(gym.latitude) <= 90 &&
+    Math.abs(gym.longitude) <= 180
+  );
+}
+
 function FitResults({ gyms }) {
   const map = useMap();
 
@@ -33,18 +41,49 @@ function FitResults({ gyms }) {
 }
 
 export default function Gyms() {
+  const [gyms, setGyms] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const mapRef = useRef(null);
   const markers = useRef(new Map());
 
+  // Fetch the gym list once when the page opens.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadGyms() {
+      try {
+        const data = await api.get("/api/gyms", {
+          signal: controller.signal,
+        });
+
+        if (!Array.isArray(data)) {
+          throw new Error("Expected a list of gyms");
+        }
+
+        if (!controller.signal.aborted) setGyms(data);
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    }
+
+    loadGyms();
+    return () => controller.abort();
+  }, []);
+
   const matchingGyms = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return mockGyms.filter(gym =>
+    return (gyms ?? []).filter(gym =>
       gym.gym_name.toLowerCase().includes(query) ||
       gym.address.toLowerCase().includes(query)
     );
-  }, [search]);
+  }, [gyms, search]);
+
+  const mappedGyms = useMemo(
+    () => matchingGyms.filter(hasCoordinates),
+    [matchingGyms]
+  );
 
   function showGym(gym) {
     const marker = markers.current.get(gym.gym_id);
@@ -52,6 +91,22 @@ export default function Gyms() {
 
     mapRef.current.setView(marker.getLatLng(), 16, { animate: false });
     marker.openPopup();
+  }
+
+  if (failed) {
+    return (
+      <p className="p-6" role="alert">
+        Couldn’t load gyms. Refresh the page to try again.
+      </p>
+    );
+  }
+
+  if (gyms === null) {
+    return (
+      <p className="p-6" role="status">
+        Loading gyms… The first visit can take about a minute.
+      </p>
+    );
   }
 
   return (
@@ -66,19 +121,19 @@ export default function Gyms() {
         type="search"
         value={search}
         onChange={event => setSearch(event.target.value)}
-        placeholder="Try Brooklyn or Queens"
+        placeholder="Try Riverside or Cedar Hollow"
         className="w-full max-w-md rounded-lg border bg-white px-3 py-2"
       />
 
       <p className="my-3" role="status">
         {matchingGyms.length === 0
-          ? "No gyms found. Try another name or address."
+          ? "No gyms found."
           : `${matchingGyms.length} ${matchingGyms.length === 1 ? "gym" : "gyms"} found.`}
       </p>
 
       <MapContainer
         ref={mapRef}
-        center={[40.73, -73.93]}
+        center={[45.5, -73.6]}
         zoom={11}
         style={{ height: "55vh", width: "100%" }}
         className="rounded-lg"
@@ -87,9 +142,10 @@ export default function Gyms() {
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         />
-        <FitResults gyms={matchingGyms} />
 
-        {matchingGyms.map(gym => (
+        <FitResults gyms={mappedGyms} />
+
+        {mappedGyms.map(gym => (
           <Marker
             key={gym.gym_id}
             position={[gym.latitude, gym.longitude]}
@@ -115,13 +171,17 @@ export default function Gyms() {
       <ul aria-label="Matching gyms" className="mt-4 space-y-2">
         {matchingGyms.map(gym => (
           <li key={gym.gym_id}>
-            <button
-              type="button"
-              onClick={() => showGym(gym)}
-              className="cursor-pointer font-semibold text-green-800 underline"
-            >
-              {gym.gym_name}
-            </button>
+            {hasCoordinates(gym) ? (
+              <button
+                type="button"
+                onClick={() => showGym(gym)}
+                className="cursor-pointer font-semibold text-green-800 underline"
+              >
+                {gym.gym_name}
+              </button>
+            ) : (
+              <strong>{gym.gym_name}</strong>
+            )}
             {" — "}{gym.address}
           </li>
         ))}
