@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import Card from "../../components/Card";
 import PageHeader from "../../components/dashboard/PageHeader";
+import RevenueReport from "../../components/dashboard/RevenueReport";
 import Select from "../../components/dashboard/Select";
 import StatCard from "../../components/dashboard/StatCard";
 import StatusBadge from "../../components/dashboard/StatusBadge";
@@ -97,6 +98,8 @@ export default function Dashboard() {
         </Table>
         <p className="mt-2 text-xs text-muted">Counts payments marked paid, by the date the money arrived. Refunded payments are left out.</p>
       </Card>
+
+      <RevenueReport payments={payments} />
 
       <Card>
         <h2 className="text-xl font-bold text-primary">Needs attention</h2>

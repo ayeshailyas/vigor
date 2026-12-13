@@ -1,4 +1,4 @@
-import { parseDate } from "./format";
+import { formatMonth, isoDate, parseDate } from "./format";
 
 // The month the fiscal year starts in, 1 to 12. Change it here if Vigor's
 // fiscal year isn't the calendar year.
@@ -39,4 +39,53 @@ export function revenueByQuarter(payments, year) {
     quarters[period.quarter - 1].total += Number(payment.amount);
   }
   return quarters;
+}
+
+export const REPORT_PERIODS = ["This month", "Last month", "This quarter", "This fiscal year", "Last fiscal year"];
+
+// The first and last day of a report period, as YYYY-MM-DD.
+export function periodRange(period, today = new Date()) {
+  const month = today.getMonth();
+  const monthsIn = (month - (FISCAL_YEAR_START_MONTH - 1) + 12) % 12;
+  // [first month relative to this one, number of months]
+  const [offset, length] = {
+    "This month": [0, 1],
+    "Last month": [-1, 1],
+    "This quarter": [-(monthsIn % 3), 3],
+    "This fiscal year": [-monthsIn, 12],
+    "Last fiscal year": [-monthsIn - 12, 12],
+  }[period];
+  const year = today.getFullYear();
+  return {
+    from: isoDate(new Date(year, month + offset, 1)),
+    to: isoDate(new Date(year, month + offset + length, 0)),
+  };
+}
+
+function totalsBy(payments, getId, getName) {
+  const groups = new Map();
+  for (const payment of payments) {
+    const id = getId(payment);
+    const group = groups.get(id) ?? { id, name: getName(payment), count: 0, total: 0 };
+    group.count += 1;
+    group.total += Number(payment.amount);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
+// Money collected from one day to another, both included.
+export function revenueReport(payments, from, to) {
+  const paidOn = (payment) => isoDate(parseDate(payment.payment_date));
+  const included = collected(payments)
+    .filter((payment) => paidOn(payment) >= from && paidOn(payment) <= to)
+    .sort((a, b) => paidOn(a).localeCompare(paidOn(b)));
+  return {
+    payments: included,
+    cities: totalsBy(included, (payment) => payment.entity_name, (payment) => payment.entity_name)
+      .sort((a, b) => b.total - a.total),
+    months: totalsBy(included, (payment) => paidOn(payment).slice(0, 7), (payment) => formatMonth(payment.payment_date)),
+    count: included.length,
+    total: included.reduce((sum, payment) => sum + Number(payment.amount), 0),
+  };
 }

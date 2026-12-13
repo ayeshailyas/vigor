@@ -4,12 +4,14 @@ import Button from "../../components/Button";
 import Card from "../../components/Card";
 import Input from "../../components/Input";
 import AccountManager from "../../components/dashboard/AccountManager";
+import ExportButton from "../../components/dashboard/ExportButton";
 import FormDialog from "../../components/dashboard/FormDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import { api } from "../../services/api";
 import { isOnboarding } from "../../utils/onboarding";
+import { municipalitySheets } from "../../utils/reports";
 
 export default function Municipalities() {
   const { data, reload } = useOutletContext();
@@ -32,7 +34,10 @@ export default function Municipalities() {
   return (
     <div>
       <PageHeader title="Municipalities" description="Contact details and employee accounts. Create a city's first manager, and they can add the rest of their team.">
-        <Button onClick={() => setEditing({})}>New municipality</Button>
+        <div className="flex flex-wrap items-start gap-3">
+          <ExportButton name="municipalities" getSheets={() => municipalitySheets(entities)} />
+          <Button onClick={() => setEditing({})}>New municipality</Button>
+        </div>
       </PageHeader>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import Card from "../../components/Card";
+import ExportButton from "../../components/dashboard/ExportButton";
 import GymDialog from "../../components/dashboard/GymDialog";
 import GymQrDialog from "../../components/dashboard/GymQrDialog";
 import GymStatusDialog from "../../components/dashboard/GymStatusDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
+import { gymSheet } from "../../utils/reports";
 
 export default function Gyms() {
   const { data, reload } = useOutletContext();
@@ -15,7 +17,9 @@ export default function Gyms() {
 
   return (
     <div>
-      <PageHeader title="Gyms" description="Every city's gyms, and the QR codes to print and post at each one so members can check in." />
+      <PageHeader title="Gyms" description="Every city's gyms, and the QR codes to print and post at each one so members can check in.">
+        <ExportButton name="gyms" getSheets={() => [gymSheet(data.entities)]} />
+      </PageHeader>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {data.entities.map((entity) => (
