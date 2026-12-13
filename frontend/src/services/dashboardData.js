@@ -28,12 +28,13 @@ function withEquipmentNames(requests, equipmentTypes) {
 }
 
 export async function loadAdminData() {
-  const [entityList, plans, paymentList, gyms, equipmentTypes, planRequests] = await Promise.all([
+  const [entityList, plans, paymentList, gyms, equipmentTypes, admins, planRequests] = await Promise.all([
     api.get("/api/municipal-entities"),
     api.get("/api/subscription-plans"),
     api.get("/api/payments"),
     api.get("/api/gyms"),
     api.get("/api/equipment-types"),
+    api.get("/api/admins"),
     // null when a database doesn't have the PlanRequests table yet (migration 005),
     // so the rest of the dashboard still works.
     api.get("/api/plan-requests").catch(() => null),
@@ -70,6 +71,7 @@ export async function loadAdminData() {
   });
 
   return {
+    admins,
     entities,
     planRequests,
     plans,
@@ -82,10 +84,11 @@ export async function loadAdminData() {
 
 export async function loadStaffData(entityId) {
   const base = `/api/municipal-entities/${entityId}`;
-  const [entity, gymList, requests, equipmentTypes] = await Promise.all([
+  const [entity, gymList, requests, staff, equipmentTypes] = await Promise.all([
     api.get(base),
     api.get(`${base}/gyms`),
     api.get(`${base}/maintenance-requests`),
+    api.get(`${base}/staff`),
     api.get("/api/equipment-types"),
   ]);
   const [subscriptions, payments] = await Promise.all([
@@ -96,6 +99,7 @@ export async function loadStaffData(entityId) {
 
   return {
     entity,
+    staff,
     equipmentTypes,
     subscriptions,
     payments,

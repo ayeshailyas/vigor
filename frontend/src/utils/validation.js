@@ -1,5 +1,5 @@
 // Keep these rules in sync with validate_email and validate_password in
-// backend/main.py, which enforces them.
+// backend/validation.py, which enforces them.
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}$/;
 const MAX_PASSWORD_BYTES = 72; // bcrypt limit

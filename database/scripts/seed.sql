@@ -17,12 +17,12 @@ INSERT INTO SubscriptionPlans (plan_id, plan_name, monthly_price, description, i
 (3, 'Legacy Pilot', 29.00, 'Retired pilot plan. Existing history stays; new purchases are closed.', FALSE),
 (4, 'Regional', 399.00, 'For large cities and park districts with many gyms across several departments.', TRUE);
 
-INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_name, role, is_active) VALUES
-(1, NULL, 'maya.chen@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Maya', 'Chen', 'Member', TRUE),
-(2, NULL, 'jordan.hale@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Jordan', 'Hale', 'Member', TRUE),
-(3, 1, 'priya.shah@rivermark.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Priya', 'Shah', 'Staff', TRUE),
-(4, 2, 'luis.ortega@cedarhollow.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Luis', 'Ortega', 'Staff', TRUE),
-(5, NULL, 'avery.quinn@vigor.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Avery', 'Quinn', 'Admin', TRUE);
+INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_name, role, is_manager, is_active) VALUES
+(1, NULL, 'maya.chen@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Maya', 'Chen', 'Member', FALSE, TRUE),
+(2, NULL, 'jordan.hale@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Jordan', 'Hale', 'Member', FALSE, TRUE),
+(3, 1, 'priya.shah@rivermark.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Priya', 'Shah', 'Staff', TRUE, TRUE),
+(4, 2, 'luis.ortega@cedarhollow.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Luis', 'Ortega', 'Staff', FALSE, TRUE),
+(5, NULL, 'avery.quinn@vigor.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Avery', 'Quinn', 'Admin', FALSE, TRUE);
 
 INSERT INTO OutdoorGyms (gym_id, entity_id, gym_name, address, latitude, longitude, accessibility_info, image_url, is_active) VALUES
 (1, 1, 'Riverside Pull-up Park', '12 River Walk, Rivermark', 45.508100, -73.554000, 'Paved approach and a wide entrance.', 'https://images.example.com/vigor/riverside.jpg', TRUE),

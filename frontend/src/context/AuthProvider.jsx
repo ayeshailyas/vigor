@@ -12,15 +12,15 @@ function signedOut(extra) {
   return { status: "anonymous", account: null, notice: "", loggedOut: false, ...extra };
 }
 
-function signedIn(account) {
-  return { status: "authenticated", account, notice: "", loggedOut: false };
+function signedIn(account, temporaryPassword = "") {
+  return { status: "authenticated", account, notice: "", loggedOut: false, temporaryPassword };
 }
 
 export default function AuthProvider({ children }) {
   const [session, setSession] = useState(() => (
     hasSession() ? { ...signedOut(), status: "loading" } : signedOut()
   ));
-  const { status, account: user, notice, loggedOut } = session;
+  const { status, account: user, notice, loggedOut, temporaryPassword } = session;
 
   const expireSession = useCallback(() => {
     endSession();
@@ -71,7 +71,16 @@ export default function AuthProvider({ children }) {
   async function login(credentials) {
     const { token, user } = await authService.login(credentials);
     startSession(token);
-    setSession(signedIn(user));
+    // Kept in memory so the person doesn't retype it when they replace it.
+    setSession(signedIn(user, user.must_change_password ? credentials.password : ""));
+  }
+
+  async function changePassword(passwords) {
+    await authService.changePassword(passwords);
+    // The old access token still says a new password is needed. Without it, the
+    // next request gets a fresh one.
+    setToken(null);
+    setSession(signedIn({ ...user, must_change_password: 0 }));
   }
 
   // Sign out here right away, then have the backend end the session.
@@ -89,7 +98,7 @@ export default function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, status, notice, loggedOut, register, login, logout, dismissNotice }}
+      value={{ user, status, notice, loggedOut, temporaryPassword, register, login, changePassword, logout, dismissNotice }}
     >
       {children}
     </AuthContext.Provider>

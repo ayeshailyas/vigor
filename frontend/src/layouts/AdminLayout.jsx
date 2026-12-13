@@ -1,4 +1,4 @@
-import { Building2, CreditCard, Inbox, LayoutDashboard, Receipt, Tags, Wrench } from "lucide-react";
+import { Building2, CreditCard, Inbox, LayoutDashboard, Receipt, Tags, Users, Wrench } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
 import { loadAdminData } from "../services/dashboardData";
 
@@ -10,6 +10,7 @@ const links = [
   { to: "/admin/plans", label: "Plans", icon: Tags },
   { to: "/admin/municipalities", label: "Municipalities", icon: Building2 },
   { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
+  { to: "/admin/admins", label: "Admins", icon: Users },
 ];
 
 export default function AdminLayout() {

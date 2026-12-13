@@ -47,9 +47,13 @@ CREATE TABLE Users (
   entity_id     INT          NULL,
   email         VARCHAR(255) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  -- Set while the password is a temporary one that the user still has to replace.
+  temp_password_expires_at TIMESTAMP NULL,
   first_name    VARCHAR(100) NOT NULL,
   last_name     VARCHAR(100) NOT NULL,
   role          VARCHAR(20)  NOT NULL,
+  -- Managers are Staff who can manage their own municipality's staff accounts.
+  is_manager    BOOLEAN      NOT NULL DEFAULT FALSE,
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -58,6 +62,7 @@ CREATE TABLE Users (
   CONSTRAINT fk_users_entity
     FOREIGN KEY (entity_id) REFERENCES MunicipalEntities (entity_id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT chk_users_manager CHECK (is_manager = FALSE OR role = 'Staff'),
   CONSTRAINT chk_users_role CHECK (role IN ('Member', 'Staff', 'Admin')),
   CONSTRAINT chk_users_role_entity CHECK (
     (role = 'Staff' AND entity_id IS NOT NULL)
@@ -314,4 +319,9 @@ CREATE TABLE schema_migrations (
   PRIMARY KEY (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-INSERT IGNORE INTO schema_migrations (version) VALUES ('001_create_initial_tables');
+-- Migrations whose changes are already part of this file.
+INSERT IGNORE INTO schema_migrations (version) VALUES
+('001_create_initial_tables'),
+('005_create_plan_requests'),
+('006_create_user_sessions'),
+('007_add_account_management');

@@ -22,7 +22,7 @@ These accounts come from `database/scripts/seed.sql` and all use the password `V
 | Email                             | Role                    | Opens    |
 | --------------------------------- | ----------------------- | -------- |
 | `avery.quinn@vigor.example`       | Admin                   | `/admin` |
-| `priya.shah@rivermark.example`    | Employee (Rivermark)    | `/staff` |
+| `priya.shah@rivermark.example`    | City manager (Rivermark) | `/staff` |
 | `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow) | `/staff` |
 | `maya.chen@example.com`           | Member                  | The page they came from, or `/gyms` |
 

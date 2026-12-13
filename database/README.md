@@ -32,13 +32,13 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 3. Check: `USE vigor; SHOW TABLES;` shows 15 tables, plus 4 views.
    Already have an older `vigor` database? See [Updating an existing database](#updating-an-existing-database).
 4. Reload from scratch: run `dev_reset.sql`, then step 2 again.
-5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` (Member), `priya.shah@rivermark.example` (Staff, Rivermark), `avery.quinn@vigor.example` (Admin).
+5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` (Member), `priya.shah@rivermark.example` (manager, Rivermark), `luis.ortega@cedarhollow.example` (Staff, Cedar Hollow), `avery.quinn@vigor.example` (Admin).
 
 Seed data is not repeatable; on a populated database it fails on primary keys. Never load it into production. use it in local only
 
 ## Updating an existing database
 
-Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without the `UserSessions` table from `006_create_user_sessions.sql`.
+Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without `006_create_user_sessions.sql` and `007_add_account_management.sql`.
 
 From the project root, with a MySQL account that can create tables:
 
@@ -69,7 +69,7 @@ The backend's own account doesn't need to create tables. It needs `SELECT, INSER
 
 ## Business rules enforced in the database
 
-One review per user per gym. Staff must have a municipality; Members and Admins must not. A request has `resolved_at` only while Resolved. A successful payment needs a date. One Active subscription per municipality. Ratings 1 to 5; non-negative quantities, prices and amounts; valid coordinates.
+One review per user per gym. Staff must have a municipality; Members and Admins must not. Only Staff can be managers. A request has `resolved_at` only while Resolved. A successful payment needs a date. One Active subscription per municipality. Ratings 1 to 5; non-negative quantities, prices and amounts; valid coordinates.
 
 ## Design decisions
 

@@ -5,6 +5,7 @@ import PublicLayout from "./layouts/PublicLayout";
 import AdminLayout from "./layouts/AdminLayout";
 import StaffLayout from "./layouts/StaffLayout";
 import GuestOnly from "./components/GuestOnly";
+import RequireOwnPassword from "./components/RequireOwnPassword";
 import RequireRole from "./components/RequireRole";
 
 import Home from "./pages/public/Home";
@@ -19,12 +20,15 @@ import Payments from "./pages/admin/Payments";
 import Plans from "./pages/admin/Plans";
 import Municipalities from "./pages/admin/Municipalities";
 import AdminMaintenance from "./pages/admin/Maintenance";
+import Admins from "./pages/admin/Admins";
 
 import StaffOverview from "./pages/staff/Overview";
 import StaffMaintenance from "./pages/staff/Maintenance";
 import StaffGyms from "./pages/staff/Gyms";
 import StaffSubscription from "./pages/staff/Subscription";
+import StaffTeam from "./pages/staff/Team";
 
+import Account from "./pages/auth/Account";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
 import { mockMaintenanceRequests } from "./data/mockMaintenanceRequests";
@@ -74,48 +78,57 @@ function App() {
       <LocationProvider>
         <BrowserRouter>
           <Routes>
+            <Route element={<RequireOwnPassword />}>
 
-            {/* Public layout */}
-            <Route element={<PublicLayout />}>
-              <Route path="/" element={<Home reviews={reviews} />} />
-              <Route path="/gyms" element={<Gyms />} />
-              <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} reviews={reviews} onAddReview={addReview} />} />
-              <Route path="/for-cities" element={<ForCities />} />
-              {/* Old links to the removed pricing page */}
-              <Route path="/pricing" element={<Navigate to="/for-cities" replace />} />
-              {/* Signed-out visitors only */}
-              <Route element={<GuestOnly />}>
-                <Route path="/login" element={<Login />} />
-                <Route path="/register" element={<Register />} />
+              {/* Public layout */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<Home reviews={reviews} />} />
+                <Route path="/gyms" element={<Gyms />} />
+                <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} reviews={reviews} onAddReview={addReview} />} />
+                <Route path="/for-cities" element={<ForCities />} />
+                {/* Old links to the removed pricing page */}
+                <Route path="/pricing" element={<Navigate to="/for-cities" replace />} />
+                {/* Signed-out visitors only */}
+                <Route element={<GuestOnly />}>
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/register" element={<Register />} />
+                </Route>
+
+                {/* Anyone signed in */}
+                <Route element={<RequireRole />}>
+                  <Route path="/account" element={<Account />} />
+                </Route>
               </Route>
-            </Route>
 
-            {/* Admin dashboard, admins only */}
-            <Route element={<RequireRole role="Admin" />}>
-              <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<Dashboard />} />
-                <Route path="requests" element={<PlanRequests />} />
-                <Route path="subscriptions" element={<Subscriptions />} />
-                <Route path="payments" element={<Payments />} />
-                <Route path="plans" element={<Plans />} />
-                <Route path="municipalities" element={<Municipalities />} />
-                <Route path="maintenance" element={<AdminMaintenance />} />
+              {/* Admin dashboard, admins only */}
+              <Route element={<RequireRole role="Admin" />}>
+                <Route path="/admin" element={<AdminLayout />}>
+                  <Route index element={<Dashboard />} />
+                  <Route path="requests" element={<PlanRequests />} />
+                  <Route path="subscriptions" element={<Subscriptions />} />
+                  <Route path="payments" element={<Payments />} />
+                  <Route path="plans" element={<Plans />} />
+                  <Route path="municipalities" element={<Municipalities />} />
+                  <Route path="maintenance" element={<AdminMaintenance />} />
+                  <Route path="admins" element={<Admins />} />
+                </Route>
               </Route>
-            </Route>
 
-            {/* Employee dashboard, staff only */}
-            <Route element={<RequireRole role="Staff" />}>
-              <Route path="/staff" element={<StaffLayout />}>
-                <Route index element={<StaffOverview />} />
-                <Route path="maintenance" element={<StaffMaintenance />} />
-                <Route path="gyms" element={<StaffGyms />} />
-                <Route path="subscription" element={<StaffSubscription />} />
+              {/* Employee dashboard, staff only */}
+              <Route element={<RequireRole role="Staff" />}>
+                <Route path="/staff" element={<StaffLayout />}>
+                  <Route index element={<StaffOverview />} />
+                  <Route path="maintenance" element={<StaffMaintenance />} />
+                  <Route path="gyms" element={<StaffGyms />} />
+                  <Route path="subscription" element={<StaffSubscription />} />
+                  <Route path="team" element={<StaffTeam />} />
+                </Route>
               </Route>
+
+              {/* Fallback */}
+              <Route path="*" element={<h1>404 - Page Not Found</h1>} />
+
             </Route>
-
-            {/* Fallback */}
-            <Route path="*" element={<h1>404 - Page Not Found</h1>} />
-
           </Routes>
         </BrowserRouter>
       </LocationProvider>
