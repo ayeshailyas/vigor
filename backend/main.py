@@ -1,0 +1,3063 @@
+import os
+import math
+from datetime import date, datetime, timezone
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.middleware.cors import CORSMiddleware
+from mysql.connector import Error
+from auth import create_access_token, hash_password, require_roles, verify_password
+from db import get_connection
+
+app = FastAPI(title="Vigor API")
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+#~~~~~~~~~#
+# HELPERS #
+#~~~~~~~~~#
+
+def handle_db_error(e: Error, conflict_detail: str | None = None):
+    if e.errno == 1062:
+        raise HTTPException(status_code=409, detail=conflict_detail or e.msg)
+    if e.errno == 3819:
+        raise HTTPException(status_code=400, detail=f"Validation error: {e.msg}")
+    if e.errno == 1452:
+        raise HTTPException(status_code=400, detail="Referenced resource does not exist")
+    if e.errno in (1265, 1292, 1366):
+        raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
+    if e.errno == 1644:
+        raise HTTPException(status_code=404, detail=e.msg)
+    if e.errno in (1264, 1265, 1292, 1366, 1406):
+        raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
+    raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
+
+def assert_entity_access(current_user: dict, entity_id: int):
+    if current_user["role"] == "Admin":
+        return
+    if current_user.get("entity_id") != entity_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to this municipality",
+        )
+
+#~~~~~~~~#
+# HEALTH #
+#~~~~~~~~#
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok"}
+
+#~~~~~~~~~~~~~~~~#
+# AUTHENTICATION #
+#~~~~~~~~~~~~~~~~#
+
+@app.post("/api/auth/register", status_code=201)
+def register(body: dict):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+
+    if not all([email, password, first_name, last_name]):
+        raise HTTPException(
+            status_code=400,
+            detail="email, password, first_name, and last_name are required",
+        )
+
+    password_hash = hash_password(password)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Users (email, password_hash, first_name, last_name, role)
+            VALUES (%s, %s, %s, %s, 'Member')
+            """,
+            (email, password_hash, first_name, last_name),
+        )
+        conn.commit()
+
+        new_user_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name, role, is_active, created_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (new_user_id,),
+        )
+        user = cursor.fetchone()
+        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        return {"token": token, "user": user}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Email is already registered")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/auth/login")
+def login(body: dict):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+
+    if not email or not password:
+        raise HTTPException(status_code=400, detail="email and password are required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, password_hash, first_name, last_name, role, is_active
+            FROM Users
+            WHERE email = %s
+            """,
+            (email,),
+        )
+        user = cursor.fetchone()
+
+        if not user or not verify_password(password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        if not user["is_active"]:
+            raise HTTPException(status_code=403, detail="Account is deactivated")
+
+        user.pop("password_hash")
+        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        return {"token": token, "user": user}
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(current_user: dict = Depends(require_roles("Member", "Staff", "Admin"))):
+    return Response(status_code=204)
+
+#~~~~~~~#
+# USERS #
+#~~~~~~~#
+
+@app.get("/api/users/me")
+def get_my_profile(
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at, updated_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/users/me")
+def update_my_profile(
+    body: dict,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+    email = (body.get("email") or "").strip().lower()
+
+    if not all([first_name, last_name, email]):
+        raise HTTPException(
+            status_code=400,
+            detail="first_name, last_name, and email are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            UPDATE Users
+            SET first_name = %s, last_name = %s, email = %s
+            WHERE user_id = %s
+            """,
+            (first_name, last_name, email, current_user["user_id"]),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at, updated_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Email is already registered")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/users/me/password", status_code=204)
+def change_my_password(
+    body: dict,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    current_password = body.get("current_password") or ""
+    new_password = body.get("new_password") or ""
+
+    if not current_password or not new_password:
+        raise HTTPException(
+            status_code=400,
+            detail="current_password and new_password are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT password_hash
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        user = cursor.fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        if not verify_password(current_password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+        new_hash = hash_password(new_password)
+        cursor.execute(
+            """
+            UPDATE Users
+            SET password_hash = %s
+            WHERE user_id = %s
+            """,
+            (new_hash, current_user["user_id"]),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/users/me", status_code=204)
+def deactivate_my_account(
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT user_id FROM Users WHERE user_id = %s",
+            (current_user["user_id"],),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="User not found")
+
+        cursor.execute(
+            """
+            UPDATE Users
+            SET is_active = FALSE
+            WHERE user_id = %s
+            """,
+            (current_user["user_id"],),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def deactivate_user(
+    user_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    if user_id == current_user["user_id"]:
+        raise HTTPException(
+            status_code=400, detail="Admins cannot deactivate their own account"
+        )
+    
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT user_id FROM Users WHERE user_id = %s", (user_id,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="User not found")
+
+        cursor.execute(
+            """
+            UPDATE Users
+            SET is_active = FALSE
+            WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~#
+# MUNICIPAL ENTITIES #
+#~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/municipal-entities")
+def list_municipal_entities():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone, address
+            FROM MunicipalEntities
+            WHERE is_active = TRUE
+            ORDER BY entity_name
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}")
+def get_municipal_entity(entity_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        entity = cursor.fetchone()
+        if not entity:
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+        return entity
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/municipal-entities", status_code=201)
+def create_municipal_entity(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    entity_name = (body.get("entity_name") or "").strip()
+    contact_email = body.get("contact_email")
+    contact_phone = body.get("contact_phone")
+    address = body.get("address")
+
+    if not entity_name:
+        raise HTTPException(status_code=400, detail="entity_name is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MunicipalEntities (entity_name, contact_email, contact_phone, address)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (entity_name, contact_email, contact_phone, address),
+        )
+        conn.commit()
+
+        new_entity_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (new_entity_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/municipal-entities/{entity_id}")
+def update_municipal_entity(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone, address, is_active
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        if "entity_name" in body:
+            entity_name = (body["entity_name"] or "").strip()
+            if not entity_name:
+                raise HTTPException(status_code=400, detail="entity_name cannot be empty")
+        else:
+            entity_name = existing["entity_name"]
+
+        contact_email = body.get("contact_email", existing["contact_email"])
+        contact_phone = body.get("contact_phone", existing["contact_phone"])
+        address = body.get("address", existing["address"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE MunicipalEntities
+            SET entity_name = %s, contact_email = %s, contact_phone = %s,
+                address = %s, is_active = %s
+            WHERE entity_id = %s
+            """,
+            (entity_name, contact_email, contact_phone, address, is_active, entity_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, contact_email, contact_phone,
+                   address, is_active, created_at, updated_at
+            FROM MunicipalEntities
+            WHERE entity_id = %s
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/staff")
+def list_entity_staff(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT user_id, email, first_name, last_name, role, is_active
+            FROM Users
+            WHERE entity_id = %s AND role = 'Staff'
+            ORDER BY last_name, first_name
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/municipal-entities/{entity_id}/staff", status_code=201)
+def create_entity_staff(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    first_name = (body.get("first_name") or "").strip()
+    last_name = (body.get("last_name") or "").strip()
+
+    if not all([email, password, first_name, last_name]):
+        raise HTTPException(
+            status_code=400,
+            detail="email, password, first_name, and last_name are required",
+        )
+
+    password_hash = hash_password(password)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Users (entity_id, email, password_hash, first_name, last_name, role)
+            SELECT e.entity_id, %s, %s, %s, %s, 'Staff'
+            FROM MunicipalEntities e
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (email, password_hash, first_name, last_name, entity_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Municipal entity not found or inactive",
+            )
+        conn.commit()
+
+        new_user_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name,
+                   role, is_active, created_at
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (new_user_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Email is already registered")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~#
+# GYMS #
+#~~~~~~#
+
+@app.get("/api/gyms")
+def list_gyms(
+    name: str | None = None,
+    address: str | None = None,
+    entity_id: int | None = None,
+    equipment_type_id: int | None = None,
+    min_rating: float | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    radius_km: float | None = None,
+):
+    has_radius = any(v is not None for v in (lat, lng, radius_km))
+    if has_radius and not all(v is not None for v in (lat, lng, radius_km)):
+        raise HTTPException(
+            status_code=400,
+            detail="lat, lng, and radius_km must all be provided together",
+        )
+    if has_radius and (not -90 <= lat <= 90 or not -180 <= lng <= 180 or radius_km <= 0):
+        raise HTTPException(status_code=400, detail="Invalid lat, lng, or radius_km")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        if equipment_type_id is not None and all(
+            v is None for v in (name, address, entity_id, min_rating, lat, lng, radius_km)
+        ):
+            cursor.callproc("sp_get_gyms_by_equipment", (equipment_type_id,))
+            res = next(cursor.stored_results())
+            return [
+                row if isinstance(row, dict) else dict(zip(res.column_names, row))
+                for row in res.fetchall()
+            ]
+
+        distance_sql = ""
+        params = []
+        if has_radius:
+            distance_sql = """,
+                (6371 * ACOS(LEAST(1, GREATEST(-1,
+                    COS(RADIANS(%s)) * COS(RADIANS(g.latitude)) * COS(RADIANS(g.longitude) - RADIANS(%s))
+                    + SIN(RADIANS(%s)) * SIN(RADIANS(g.latitude))
+                )))) AS distance_km"""
+            params.extend([lat, lng, lat])
+
+        where = ["g.is_active = TRUE"]
+        if name:
+            where.append("g.gym_name LIKE CONCAT('%', %s, '%')")
+            params.append(name.strip())
+        if address:
+            where.append("g.address LIKE CONCAT('%', %s, '%')")
+            params.append(address.strip())
+        if entity_id is not None:
+            where.append("g.entity_id = %s")
+            params.append(entity_id)
+        if equipment_type_id is not None:
+            where.append(
+                "EXISTS (SELECT 1 FROM EquipmentInventory i WHERE i.gym_id = g.gym_id AND i.equipment_type_id = %s)"
+            )
+            params.append(equipment_type_id)
+        if min_rating is not None:
+            where.append("r.average_rating >= %s")
+            params.append(min_rating)
+
+        having = ""
+        if has_radius:
+            d_lat = radius_km / 111.32
+            cos_lat = math.cos(math.radians(lat))
+            d_lng = 180.0 if abs(cos_lat) < 1e-9 else radius_km / (111.32 * cos_lat)
+            where.append("g.latitude BETWEEN %s AND %s AND g.longitude BETWEEN %s AND %s")
+            params.extend([lat - d_lat, lat + d_lat, lng - d_lng, lng + d_lng])
+            having = "HAVING distance_km <= %s"
+            params.append(radius_km)
+
+        order_by = (
+            "distance_km"
+            if has_radius
+            else ("r.average_rating DESC, g.gym_name" if min_rating is not None else "g.gym_name")
+        )
+
+        sql = f"""
+            SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
+                   g.latitude, g.longitude, g.accessibility_info, g.image_url,
+                   r.average_rating, r.total_reviews{distance_sql}
+            FROM OutdoorGyms g
+            JOIN vw_gym_ratings_summary r ON r.gym_id = g.gym_id
+            WHERE {' AND '.join(where)}
+            {having}
+            ORDER BY {order_by}
+        """
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/gyms")
+def list_entity_gyms(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.callproc("sp_get_gyms_by_municipality", (entity_id,))
+        res = next(cursor.stored_results())
+        return [
+            row if isinstance(row, dict) else dict(zip(res.column_names, row))
+            for row in res.fetchall()
+        ]
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}")
+def get_gym(gym_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
+                   g.latitude, g.longitude, g.accessibility_info, g.image_url, g.is_active,
+                   fn_get_gym_average_rating(g.gym_id) AS average_rating,
+                   fn_get_gym_review_count(g.gym_id) AS total_reviews,
+                   m.open_requests, m.resolved_requests
+            FROM OutdoorGyms g
+            JOIN vw_gym_maintenance_summary m ON m.gym_id = g.gym_id
+            WHERE g.gym_id = %s
+            """,
+            (gym_id,),
+        )
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+        return gym
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/gyms", status_code=201)
+def create_gym(
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    if current_user["role"] == "Staff":
+        entity_id = current_user["entity_id"]
+    else:
+        entity_id = body.get("entity_id")
+        if not isinstance(entity_id, int) or isinstance(entity_id, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="entity_id is required for Admin",
+            )
+
+    gym_name = (body.get("gym_name") or "").strip()
+    address = (body.get("address") or "").strip()
+    latitude = body.get("latitude")
+    longitude = body.get("longitude")
+    accessibility_info = body.get("accessibility_info")
+    image_url = body.get("image_url")
+
+    if not gym_name or not address:
+        raise HTTPException(status_code=400, detail="gym_name and address are required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO OutdoorGyms (
+                entity_id, gym_name, address, latitude, longitude,
+                accessibility_info, image_url
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                entity_id,
+                gym_name,
+                address,
+                latitude,
+                longitude,
+                accessibility_info,
+                image_url,
+            ),
+        )
+        conn.commit()
+
+        new_gym_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active, created_at, updated_at
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (new_gym_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/gyms/{gym_id}")
+def update_gym(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, existing["entity_id"])
+
+        if "gym_name" in body:
+            gym_name = (body["gym_name"] or "").strip()
+            if not gym_name:
+                raise HTTPException(status_code=400, detail="gym_name cannot be empty")
+        else:
+            gym_name = existing["gym_name"]
+
+        if "address" in body:
+            address = (body["address"] or "").strip()
+            if not address:
+                raise HTTPException(status_code=400, detail="address cannot be empty")
+        else:
+            address = existing["address"]
+
+        latitude = body.get("latitude", existing["latitude"])
+        longitude = body.get("longitude", existing["longitude"])
+        accessibility_info = body.get("accessibility_info", existing["accessibility_info"])
+        image_url = body.get("image_url", existing["image_url"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE OutdoorGyms
+            SET gym_name = %s, address = %s, latitude = %s, longitude = %s,
+                accessibility_info = %s, image_url = %s, is_active = %s
+            WHERE gym_id = %s
+            """,
+            (
+                gym_name,
+                address,
+                latitude,
+                longitude,
+                accessibility_info,
+                image_url,
+                is_active,
+                gym_id,
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT gym_id, entity_id, gym_name, address, latitude, longitude,
+                   accessibility_info, image_url, is_active, created_at, updated_at
+            FROM OutdoorGyms
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/gyms/{gym_id}", status_code=204)
+def deactivate_gym(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, existing["entity_id"])
+
+        cursor.execute(
+            """
+            UPDATE OutdoorGyms
+            SET is_active = FALSE
+            WHERE gym_id = %s
+            """,
+            (gym_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~~~~#
+# EQUIPMENT & INVENTORY #
+#~~~~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/equipment-types")
+def list_equipment_types():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url, is_active
+            FROM EquipmentTypes
+            ORDER BY equipment_name
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/equipment-types", status_code=201)
+def create_equipment_type(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    equipment_name = (body.get("equipment_name") or "").strip()
+    description = body.get("description")
+    image_url = body.get("image_url")
+
+    if not equipment_name:
+        raise HTTPException(status_code=400, detail="equipment_name is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO EquipmentTypes (equipment_name, description, image_url)
+            VALUES (%s, %s, %s)
+            """,
+            (equipment_name, description, image_url),
+        )
+        conn.commit()
+
+        new_type_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url,
+                   is_active, created_at, updated_at
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (new_type_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/equipment-types/{equipment_type_id}")
+def update_equipment_type(
+    equipment_type_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url, is_active
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_type_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Equipment type not found")
+
+        if "equipment_name" in body:
+            equipment_name = (body["equipment_name"] or "").strip()
+            if not equipment_name:
+                raise HTTPException(
+                    status_code=400, detail="equipment_name cannot be empty"
+                )
+        else:
+            equipment_name = existing["equipment_name"]
+
+        description = body.get("description", existing["description"])
+        image_url = body.get("image_url", existing["image_url"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE EquipmentTypes
+            SET equipment_name = %s, description = %s, image_url = %s, is_active = %s
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_name, description, image_url, is_active, equipment_type_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, description, image_url,
+                   is_active, created_at, updated_at
+            FROM EquipmentTypes
+            WHERE equipment_type_id = %s
+            """,
+            (equipment_type_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}/inventory")
+def list_gym_inventory(gym_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        cursor.execute(
+            """
+            SELECT equipment_type_id, equipment_name, quantity, condition_status
+            FROM vw_gym_equipment_summary
+            WHERE gym_id = %s
+            ORDER BY equipment_name
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/gyms/{gym_id}/inventory", status_code=201)
+def add_gym_inventory(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    equipment_type_id = body.get("equipment_type_id")
+    quantity = body.get("quantity")
+    condition_status = (body.get("condition_status") or "").strip()
+
+    if (
+        not isinstance(equipment_type_id, int)
+        or isinstance(equipment_type_id, bool)
+        or not isinstance(quantity, int)
+        or isinstance(quantity, bool)
+        or not condition_status
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="equipment_type_id (int), quantity (int), and condition_status are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO EquipmentInventory (gym_id, equipment_type_id, quantity, condition_status)
+            SELECT g.gym_id, t.equipment_type_id, %s, %s
+            FROM OutdoorGyms g
+            JOIN EquipmentTypes t ON t.equipment_type_id = %s AND t.is_active = TRUE
+            WHERE g.gym_id = %s AND g.entity_id = %s
+            """,
+            (
+                quantity,
+                condition_status,
+                equipment_type_id,
+                gym_id,
+                current_user["entity_id"],
+            ),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Gym not found in your municipality or equipment type is unavailable",
+            )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, t.equipment_name,
+                   i.quantity, i.condition_status, i.last_updated
+            FROM EquipmentInventory i
+            JOIN EquipmentTypes t ON t.equipment_type_id = i.equipment_type_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s
+            """,
+            (gym_id, equipment_type_id),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Equipment type already exists in this gym's inventory")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/gyms/{gym_id}/inventory/{equipment_type_id}")
+def update_gym_inventory(
+    gym_id: int,
+    equipment_type_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, i.quantity, i.condition_status
+            FROM EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (gym_id, equipment_type_id, current_user["entity_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(
+                status_code=404,
+                detail="Inventory item not found in your municipality",
+            )
+
+        if "quantity" in body:
+            quantity = body["quantity"]
+            if not isinstance(quantity, int) or isinstance(quantity, bool):
+                raise HTTPException(
+                    status_code=400, detail="quantity must be an integer"
+                )
+        else:
+            quantity = existing["quantity"]
+
+        if "condition_status" in body:
+            condition_status = (body["condition_status"] or "").strip()
+            if not condition_status:
+                raise HTTPException(
+                    status_code=400, detail="condition_status cannot be empty"
+                )
+        else:
+            condition_status = existing["condition_status"]
+
+        cursor.execute(
+            """
+            UPDATE EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            SET i.quantity = %s, i.condition_status = %s
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (
+                quantity,
+                condition_status,
+                gym_id,
+                equipment_type_id,
+                current_user["entity_id"],
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT i.gym_id, i.equipment_type_id, t.equipment_name,
+                   i.quantity, i.condition_status, i.last_updated
+            FROM EquipmentInventory i
+            JOIN EquipmentTypes t ON t.equipment_type_id = i.equipment_type_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s
+            """,
+            (gym_id, equipment_type_id),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/gyms/{gym_id}/inventory/{equipment_type_id}", status_code=204)
+def delete_gym_inventory(
+    gym_id: int,
+    equipment_type_id: int,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            DELETE i
+            FROM EquipmentInventory i
+            JOIN OutdoorGyms g ON g.gym_id = i.gym_id
+            WHERE i.gym_id = %s AND i.equipment_type_id = %s AND g.entity_id = %s
+            """,
+            (gym_id, equipment_type_id, current_user["entity_id"]),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Inventory item not found in your municipality",
+            )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~#
+# REVIEWS #
+#~~~~~~~~~#
+
+@app.get("/api/gyms/{gym_id}/reviews")
+def list_gym_reviews(gym_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        cursor.execute(
+            """
+            SELECT r.review_id, r.user_id, u.first_name, u.last_name,
+                   r.rating, r.comment, r.created_at, r.updated_at
+            FROM Reviews r
+            JOIN Users u ON u.user_id = r.user_id
+            WHERE r.gym_id = %s
+            ORDER BY r.created_at DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/users/me/reviews")
+def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT review_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE user_id = %s
+            ORDER BY created_at DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/gyms/{gym_id}/reviews", status_code=201)
+def create_review(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    rating = body.get("rating")
+    comment = body.get("comment")
+
+    if not isinstance(rating, int) or isinstance(rating, bool):
+        raise HTTPException(status_code=400, detail="rating (int) is required")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s AND is_active = TRUE",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+
+        cursor.execute(
+            """
+            INSERT INTO Reviews (user_id, gym_id, rating, comment)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (current_user["user_id"], gym_id, rating, comment),
+        )
+        conn.commit()
+
+        new_review_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT review_id, user_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE review_id = %s
+            """,
+            (new_review_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "You have already reviewed this gym")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/reviews/{review_id}")
+def update_review(
+    review_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT review_id, rating, comment
+            FROM Reviews
+            WHERE review_id = %s AND user_id = %s
+            """,
+            (review_id, current_user["user_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Review not found")
+
+        if "rating" in body:
+            rating = body["rating"]
+            if not isinstance(rating, int) or isinstance(rating, bool):
+                raise HTTPException(status_code=400, detail="rating must be an integer")
+        else:
+            rating = existing["rating"]
+
+        comment = body.get("comment", existing["comment"])
+
+        cursor.execute(
+            """
+            UPDATE Reviews
+            SET rating = %s, comment = %s
+            WHERE review_id = %s AND user_id = %s
+            """,
+            (rating, comment, review_id, current_user["user_id"]),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT review_id, user_id, gym_id, rating, comment, created_at, updated_at
+            FROM Reviews
+            WHERE review_id = %s
+            """,
+            (review_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/reviews/{review_id}", status_code=204)
+def delete_review(
+    review_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "DELETE FROM Reviews WHERE review_id = %s AND user_id = %s",
+            (review_id, current_user["user_id"]),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Review not found")
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~#
+# MAINTENANCE #
+#~~~~~~~~~~~~~#
+
+@app.post("/api/gyms/{gym_id}/maintenance-requests", status_code=201)
+def create_maintenance_request(
+    gym_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    description = (body.get("description") or "").strip()
+    equipment_type_id = body.get("equipment_type_id")
+
+    if not description:
+        raise HTTPException(status_code=400, detail="description is required")
+    if equipment_type_id is not None and (
+        not isinstance(equipment_type_id, int) or isinstance(equipment_type_id, bool)
+    ):
+        raise HTTPException(
+            status_code=400, detail="equipment_type_id must be an integer"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceRequests (gym_id, user_id, equipment_type_id, description)
+            SELECT g.gym_id, %s, %s, %s
+            FROM OutdoorGyms g
+            WHERE g.gym_id = %s AND g.is_active = TRUE
+            """,
+            (current_user["user_id"], equipment_type_id, description, gym_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+        conn.commit()
+
+        new_request_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE request_id = %s
+            """,
+            (new_request_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/gyms/{gym_id}/maintenance-requests")
+def list_gym_maintenance_requests(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, gym["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE gym_id = %s
+            ORDER BY submitted_at DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/users/me/maintenance-requests")
+def list_my_maintenance_requests(
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE user_id = %s
+            ORDER BY submitted_at DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/maintenance-requests/{request_id}")
+def get_maintenance_request(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT mr.request_id, mr.gym_id, g.entity_id, mr.user_id,
+                   mr.equipment_type_id, mr.description, mr.request_status,
+                   mr.status_notes, mr.submitted_at, mr.updated_at, mr.resolved_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s
+            """,
+            (request_id,),
+        )
+        req = cursor.fetchone()
+        if not req:
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        if (
+            current_user["role"] == "Member"
+            and req["user_id"] != current_user["user_id"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this maintenance request",
+            )
+        if current_user["role"] == "Staff":
+            assert_entity_access(current_user, req["entity_id"])
+
+        return req
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/maintenance-requests")
+def list_entity_maintenance_requests(
+    entity_id: int,
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        sql = """
+            SELECT mr.request_id, mr.gym_id, g.gym_name, mr.user_id,
+                   mr.equipment_type_id, mr.description, mr.request_status,
+                   mr.submitted_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE g.entity_id = %s
+        """
+        params = [entity_id]
+        if status:
+            sql += " AND mr.request_status = %s"
+            params.append(status)
+        sql += " ORDER BY mr.submitted_at DESC"
+
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.patch("/api/maintenance-requests/{request_id}/status")
+def update_maintenance_request_status(
+    request_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff")),
+):
+    allowed_statuses = {"Pending", "In Progress", "Resolved", "Rejected"}
+    request_status = (body.get("request_status") or "").strip()
+    status_notes = body.get("status_notes")
+
+    if request_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="request_status must be one of: Pending, In Progress, Resolved, Rejected",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT mr.request_status
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s AND g.entity_id = %s
+            FOR UPDATE OF mr
+            """,
+            (request_id, current_user["entity_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Maintenance request not found in your municipality",
+            )
+
+        previous_status = existing["request_status"]
+        if previous_status == "Cancelled":
+            conn.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Cancelled maintenance requests cannot be updated",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            SET mr.request_status = %s,
+                mr.status_notes = %s,
+                mr.resolved_at = CASE WHEN %s = 'Resolved' THEN CURRENT_TIMESTAMP ELSE NULL END
+            WHERE mr.request_id = %s
+              AND g.entity_id = %s
+              AND mr.request_status <> 'Cancelled'
+            """,
+            (
+                request_status,
+                status_notes,
+                request_status,
+                request_id,
+                current_user["entity_id"],
+            ),
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceUpdates (
+                request_id, user_id, previous_status, new_status, status_notes
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                request_id,
+                current_user["user_id"],
+                previous_status,
+                request_status,
+                status_notes,
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT request_id, gym_id, user_id, equipment_type_id, description,
+                   request_status, status_notes, submitted_at, updated_at, resolved_at
+            FROM MaintenanceRequests
+            WHERE request_id = %s
+            """,
+            (request_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/maintenance-requests/{request_id}", status_code=204)
+def cancel_maintenance_request(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT request_status
+            FROM MaintenanceRequests
+            WHERE request_id = %s AND user_id = %s
+            FOR UPDATE
+            """,
+            (request_id, current_user["user_id"]),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        previous_status = existing["request_status"]
+        if previous_status not in ("Pending", "In Progress"):
+            conn.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Only Pending or In Progress maintenance requests can be cancelled",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MaintenanceRequests
+            SET request_status = 'Cancelled',
+                status_notes = 'Cancelled by the member.',
+                resolved_at = NULL
+            WHERE request_id = %s
+              AND user_id = %s
+              AND request_status IN ('Pending', 'In Progress')
+            """,
+            (request_id, current_user["user_id"]),
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceUpdates (
+                request_id, user_id, previous_status, new_status, status_notes
+            )
+            VALUES (%s, %s, %s, 'Cancelled', 'Cancelled by the member.')
+            """,
+            (request_id, current_user["user_id"], previous_status),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/maintenance-requests/{request_id}/history")
+def list_maintenance_request_history(
+    request_id: int,
+    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT mr.request_id, mr.user_id, g.entity_id
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            WHERE mr.request_id = %s
+            """,
+            (request_id,),
+        )
+        req = cursor.fetchone()
+        if not req:
+            raise HTTPException(
+                status_code=404, detail="Maintenance request not found"
+            )
+
+        if (
+            current_user["role"] == "Member"
+            and req["user_id"] != current_user["user_id"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this maintenance request",
+            )
+        if current_user["role"] == "Staff":
+            assert_entity_access(current_user, req["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT mu.*, u.first_name, u.last_name
+            FROM MaintenanceUpdates mu
+            JOIN Users u ON u.user_id = mu.user_id
+            WHERE mu.request_id = %s
+            ORDER BY mu.update_id ASC
+            """,
+            (request_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~~~~#
+# SUBSCRIPTIONS & PLANS #
+#~~~~~~~~~~~~~~~~~~~~~~~#
+
+@app.get("/api/subscription-plans")
+def list_subscription_plans():
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description, is_active
+            FROM SubscriptionPlans
+            ORDER BY monthly_price ASC, plan_name ASC
+            """
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/subscription-plans/{plan_id}")
+def get_subscription_plan(plan_id: int):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        plan = cursor.fetchone()
+        if not plan:
+            raise HTTPException(status_code=404, detail="Subscription plan not found")
+        return plan
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/subscription-plans", status_code=201)
+def create_subscription_plan(
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    plan_name = (body.get("plan_name") or "").strip()
+    monthly_price = body.get("monthly_price")
+    description = body.get("description")
+
+    if (
+        not plan_name
+        or not isinstance(monthly_price, (int, float))
+        or isinstance(monthly_price, bool)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="plan_name and monthly_price (number) are required",
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO SubscriptionPlans (plan_name, monthly_price, description)
+            VALUES (%s, %s, %s)
+            """,
+            (plan_name, monthly_price, description),
+        )
+        conn.commit()
+
+        new_plan_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (new_plan_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Subscription plan already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.put("/api/subscription-plans/{plan_id}")
+def update_subscription_plan(
+    plan_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description, is_active
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription plan not found")
+
+        if "plan_name" in body:
+            plan_name = (body["plan_name"] or "").strip()
+            if not plan_name:
+                raise HTTPException(status_code=400, detail="plan_name cannot be empty")
+        else:
+            plan_name = existing["plan_name"]
+
+        if "monthly_price" in body:
+            monthly_price = body["monthly_price"]
+            if not isinstance(monthly_price, (int, float)) or isinstance(
+                monthly_price, bool
+            ):
+                raise HTTPException(
+                    status_code=400, detail="monthly_price must be a number"
+                )
+        else:
+            monthly_price = existing["monthly_price"]
+
+        description = body.get("description", existing["description"])
+        is_active = body.get("is_active", bool(existing["is_active"]))
+
+        if not isinstance(is_active, bool):
+            raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        cursor.execute(
+            """
+            UPDATE SubscriptionPlans
+            SET plan_name = %s, monthly_price = %s, description = %s, is_active = %s
+            WHERE plan_id = %s
+            """,
+            (plan_name, monthly_price, description, is_active, plan_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT plan_id, plan_name, monthly_price, description,
+                   is_active, created_at, updated_at
+            FROM SubscriptionPlans
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Subscription plan already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/subscriptions")
+def list_entity_subscriptions(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, subscription_id, plan_name,
+                   subscription_status, monthly_price, start_date, end_date
+            FROM vw_municipal_subscription_summary
+            WHERE entity_id = %s AND subscription_id IS NOT NULL
+            ORDER BY start_date DESC, subscription_id DESC
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/municipal-entities/{entity_id}/subscriptions", status_code=201)
+def create_entity_subscription(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    plan_id = body.get("plan_id")
+    start_date = body.get("start_date")
+
+    if not isinstance(plan_id, int) or isinstance(plan_id, bool):
+        raise HTTPException(status_code=400, detail="plan_id (int) is required")
+    if not isinstance(start_date, str):
+        raise HTTPException(
+            status_code=400, detail="start_date must be a YYYY-MM-DD string"
+        )
+    start_date = start_date.strip()
+    try:
+        date.fromisoformat(start_date)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="start_date must be a valid YYYY-MM-DD date"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO MunicipalSubscriptions (
+                entity_id, plan_id, monthly_price, start_date, subscription_status
+            )
+            SELECT e.entity_id, p.plan_id, p.monthly_price, %s, 'Pending'
+            FROM MunicipalEntities e
+            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (start_date, plan_id, entity_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(
+                status_code=404,
+                detail="Active municipal entity or active subscription plan not found",
+            )
+        conn.commit()
+
+        new_sub_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id, plan_id, monthly_price,
+                   start_date, end_date, subscription_status, created_at, updated_at
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (new_sub_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.patch("/api/subscriptions/{subscription_id}/status")
+def update_subscription_status(
+    subscription_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    allowed_statuses = {"Pending", "Active", "Cancelled", "Expired", "Suspended"}
+    subscription_status = body.get("subscription_status")
+    if (
+        not isinstance(subscription_status, str)
+        or subscription_status.strip() not in allowed_statuses
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="subscription_status must be one of: Pending, Active, Cancelled, Expired, Suspended",
+        )
+    subscription_status = subscription_status.strip()
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, end_date
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        if "end_date" in body:
+            end_date = body["end_date"]
+            if end_date is not None:
+                if not isinstance(end_date, str):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="end_date must be a YYYY-MM-DD string or null",
+                    )
+                end_date = end_date.strip()
+                try:
+                    date.fromisoformat(end_date)
+                except ValueError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="end_date must be a valid YYYY-MM-DD date",
+                    )
+        else:
+            end_date = existing["end_date"]
+
+        cursor.execute(
+            """
+            UPDATE MunicipalSubscriptions
+            SET subscription_status = %s, end_date = %s
+            WHERE subscription_id = %s
+            """,
+            (subscription_status, end_date, subscription_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id, plan_id, monthly_price,
+                   start_date, end_date, subscription_status, created_at, updated_at
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Municipality already has an active subscription")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.delete("/api/subscriptions/{subscription_id}", status_code=204)
+def cancel_subscription(
+    subscription_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, subscription_status
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        if existing["subscription_status"] not in ("Pending", "Active", "Suspended"):
+            raise HTTPException(
+                status_code=409,
+                detail="Only Pending, Active, or Suspended subscriptions can be cancelled",
+            )
+
+        cursor.execute(
+            """
+            UPDATE MunicipalSubscriptions
+            SET subscription_status = 'Cancelled',
+                end_date = GREATEST(start_date, CURRENT_DATE())
+            WHERE subscription_id = %s
+              AND subscription_status IN ('Pending', 'Active', 'Suspended')
+            """,
+            (subscription_id,),
+        )
+        conn.commit()
+        return Response(status_code=204)
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~#
+# PAYMENTS #
+#~~~~~~~~~~#
+
+@app.get("/api/subscriptions/{subscription_id}/payments")
+def list_subscription_payments(
+    subscription_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT subscription_id, entity_id
+            FROM MunicipalSubscriptions
+            WHERE subscription_id = %s
+            """,
+            (subscription_id,),
+        )
+        sub = cursor.fetchone()
+        if not sub:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        assert_entity_access(current_user, sub["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end
+            FROM Payments
+            WHERE subscription_id = %s
+            ORDER BY created_at ASC, payment_id ASC
+            """,
+            (subscription_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/payments")
+def list_payments(
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end
+            FROM Payments
+        """
+        params = []
+        if status:
+            sql += " WHERE payment_status = %s"
+            params.append(status)
+        sql += " ORDER BY created_at DESC, payment_id DESC"
+
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/municipal-entities/{entity_id}/payments")
+def list_entity_payments(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    assert_entity_access(current_user, entity_id)
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.amount, p.currency,
+                   p.payment_date, p.payment_status, p.transaction_reference,
+                   p.billing_period_start, p.billing_period_end
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE s.entity_id = %s
+            ORDER BY p.created_at DESC, p.payment_id DESC
+            """,
+            (entity_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/payments/summary")
+def get_payments_summary(
+    period_start: str,
+    period_end: str,
+    entity_id: int | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    period_start = period_start.strip()
+    period_end = period_end.strip()
+    try:
+        start_dt = date.fromisoformat(period_start)
+        end_dt = date.fromisoformat(period_end)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="period_start and period_end must be valid YYYY-MM-DD dates",
+        )
+
+    if end_dt <= start_dt:
+        raise HTTPException(
+            status_code=400, detail="period_end must be after period_start"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        if entity_id is not None:
+            cursor.execute(
+                "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
+                (entity_id,),
+            )
+            if not cursor.fetchone():
+                raise HTTPException(
+                    status_code=404, detail="Municipal entity not found"
+                )
+
+        total_sql = """
+            SELECT COALESCE(SUM(p.amount), 0) AS total_successful
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_status = 'Successful'
+              AND p.payment_date >= %s
+              AND p.payment_date < %s
+        """
+        total_params = [period_start, period_end]
+        if entity_id is not None:
+            total_sql += " AND s.entity_id = %s"
+            total_params.append(entity_id)
+
+        cursor.execute(total_sql, tuple(total_params))
+        total_row = cursor.fetchone()
+
+        group_sql = """
+            SELECT p.payment_status,
+                   COUNT(*) AS payment_count,
+                   COALESCE(SUM(p.amount), 0) AS total_amount
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+        """
+        group_params = []
+        if entity_id is not None:
+            group_sql += " WHERE s.entity_id = %s"
+            group_params.append(entity_id)
+        group_sql += " GROUP BY p.payment_status ORDER BY p.payment_status"
+
+        cursor.execute(group_sql, tuple(group_params))
+        by_status = cursor.fetchall()
+
+        return {
+            "period_start": period_start,
+            "period_end": period_end,
+            "entity_id": entity_id,
+            "total_successful": total_row["total_successful"],
+            "by_status": by_status,
+        }
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/subscriptions/{subscription_id}/payments", status_code=201)
+def create_subscription_payment(
+    subscription_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    amount = body.get("amount")
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+        raise HTTPException(status_code=400, detail="amount (number) is required")
+
+    payment_status = body.get("payment_status")
+    if not isinstance(payment_status, str) or not payment_status.strip():
+        raise HTTPException(status_code=400, detail="payment_status is required")
+    payment_status = payment_status.strip()
+
+    currency = body.get("currency", "USD")
+    if currency is None:
+        currency = "USD"
+    elif not isinstance(currency, str) or not currency.strip():
+        raise HTTPException(status_code=400, detail="currency must be a 3-letter code")
+    currency = currency.strip().upper()
+
+    payment_date = body.get("payment_date")
+    if payment_date is not None:
+        if not isinstance(payment_date, str):
+            raise HTTPException(
+                status_code=400, detail="payment_date must be an ISO datetime string"
+            )
+        try:
+            parsed_dt = datetime.fromisoformat(payment_date.strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be a valid ISO datetime string",
+            )
+        if parsed_dt.tzinfo is not None:
+            parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+        payment_date = parsed_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    transaction_reference = body.get("transaction_reference")
+    if transaction_reference is not None:
+        if not isinstance(transaction_reference, str):
+            raise HTTPException(
+                status_code=400, detail="transaction_reference must be a string"
+            )
+        transaction_reference = transaction_reference.strip() or None
+
+    billing_period_start = body.get("billing_period_start")
+    if billing_period_start is not None:
+        if not isinstance(billing_period_start, str):
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_start must be a YYYY-MM-DD string",
+            )
+        billing_period_start = billing_period_start.strip()
+        try:
+            date.fromisoformat(billing_period_start)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_start must be a valid YYYY-MM-DD date",
+            )
+
+    billing_period_end = body.get("billing_period_end")
+    if billing_period_end is not None:
+        if not isinstance(billing_period_end, str):
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_end must be a YYYY-MM-DD string",
+            )
+        billing_period_end = billing_period_end.strip()
+        try:
+            date.fromisoformat(billing_period_end)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="billing_period_end must be a valid YYYY-MM-DD date",
+            )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT subscription_id FROM MunicipalSubscriptions WHERE subscription_id = %s",
+            (subscription_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Subscription not found")
+
+        cursor.execute(
+            """
+            INSERT INTO Payments (
+                subscription_id, amount, currency, payment_status, payment_date,
+                transaction_reference, billing_period_start, billing_period_end
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                subscription_id,
+                amount,
+                currency,
+                payment_status,
+                payment_date,
+                transaction_reference,
+                billing_period_start,
+                billing_period_end,
+            ),
+        )
+        conn.commit()
+
+        new_payment_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT payment_id, subscription_id, amount, currency, payment_date,
+                   payment_status, transaction_reference, billing_period_start,
+                   billing_period_end, created_at
+            FROM Payments
+            WHERE payment_id = %s
+            """,
+            (new_payment_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, "Transaction reference already exists")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.patch("/api/payments/{payment_id}")
+def update_payment(
+    payment_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    allowed_statuses = {"Pending", "Successful", "Failed", "Refunded"}
+    payment_status = body.get("payment_status")
+    if (
+        not isinstance(payment_status, str)
+        or payment_status.strip() not in allowed_statuses
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="payment_status must be one of: Pending, Successful, Failed, Refunded",
+        )
+    payment_status = payment_status.strip()
+
+    has_payment_date = "payment_date" in body
+    parsed_payment_date = None
+    if has_payment_date and body["payment_date"] is not None:
+        if not isinstance(body["payment_date"], str):
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be an ISO datetime string or null",
+            )
+        try:
+            parsed_dt = datetime.fromisoformat(body["payment_date"].strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="payment_date must be a valid ISO datetime string",
+            )
+        if parsed_dt.tzinfo is not None:
+            parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+        parsed_payment_date = parsed_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    has_reference = "transaction_reference" in body
+    parsed_reference = None
+    if has_reference and body["transaction_reference"] is not None:
+        if not isinstance(body["transaction_reference"], str):
+            raise HTTPException(
+                status_code=400,
+                detail="transaction_reference must be a string or null",
+            )
+        parsed_reference = body["transaction_reference"].strip() or None
+
+    conn = None
+    cursor = None
+    conflict_detail = "Transaction reference already exists"
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.payment_date,
+                   p.payment_status, p.transaction_reference,
+                   s.subscription_status
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_id = %s
+            FOR UPDATE
+            """,
+            (payment_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Payment not found")
+
+        payment_date = (
+            parsed_payment_date if has_payment_date else existing["payment_date"]
+        )
+        transaction_reference = (
+            parsed_reference
+            if has_reference
+            else existing["transaction_reference"]
+        )
+
+        conflict_detail = "Transaction reference already exists"
+        cursor.execute(
+            """
+            UPDATE Payments
+            SET payment_status = %s,
+                payment_date = %s,
+                transaction_reference = %s
+            WHERE payment_id = %s
+            """,
+            (payment_status, payment_date, transaction_reference, payment_id),
+        )
+
+        if (
+            payment_status == "Successful"
+            and existing["subscription_status"] == "Pending"
+        ):
+            conflict_detail = "Municipality already has an active subscription"
+            cursor.execute(
+                """
+                UPDATE MunicipalSubscriptions
+                SET subscription_status = 'Active'
+                WHERE subscription_id = %s
+                  AND subscription_status = 'Pending'
+                """,
+                (existing["subscription_id"],),
+            )
+
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT p.payment_id, p.subscription_id, p.amount, p.currency,
+                   p.payment_date, p.payment_status, p.transaction_reference,
+                   p.billing_period_start, p.billing_period_end, p.created_at,
+                   s.subscription_status
+            FROM Payments p
+            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
+            WHERE p.payment_id = %s
+            """,
+            (payment_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, conflict_detail)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+#~~~~~~~~~~~#
+# CHECK-INS #
+#~~~~~~~~~~~#
+
+@app.post("/api/gyms/{gym_id}/checkins", status_code=201)
+def create_checkin(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            INSERT INTO Checkins (user_id, gym_id)
+            SELECT %s, g.gym_id
+            FROM OutdoorGyms g
+            WHERE g.gym_id = %s AND g.is_active = TRUE
+            """,
+            (current_user["user_id"], gym_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+        conn.commit()
+
+        new_checkin_id = cursor.lastrowid
+        cursor.execute(
+            """
+            SELECT checkin_id, user_id, gym_id, checked_in_at
+            FROM Checkins
+            WHERE checkin_id = %s
+            """,
+            (new_checkin_id,),
+        )
+        return cursor.fetchone()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/users/me/checkins")
+def list_my_checkins(current_user: dict = Depends(require_roles("Member"))):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT checkin_id, gym_id, checked_in_at
+            FROM Checkins
+            WHERE user_id = %s
+            ORDER BY checked_in_at DESC, checkin_id DESC
+            """,
+            (current_user["user_id"],),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.get("/api/gyms/{gym_id}/checkins")
+def list_gym_checkins(
+    gym_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
+            (gym_id,),
+        )
+        gym = cursor.fetchone()
+        if not gym:
+            raise HTTPException(status_code=404, detail="Gym not found")
+
+        assert_entity_access(current_user, gym["entity_id"])
+
+        cursor.execute(
+            """
+            SELECT checkin_id, user_id, checked_in_at
+            FROM Checkins
+            WHERE gym_id = %s
+            ORDER BY checked_in_at DESC, checkin_id DESC
+            """,
+            (gym_id,),
+        )
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
