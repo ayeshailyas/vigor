@@ -19,7 +19,7 @@ const styles = {
   Active: good,
   Suspended: bad,
   Expired: neutral,
-  "No subscription": neutral,
+  Inactive: neutral,
   "Setting up": waiting,
   // Payments
   Successful: good,

@@ -8,8 +8,9 @@ import { useAuth } from "../context/auth";
 
 // Shared shell for the admin and employee dashboards. It loads the data once;
 // pages read it, and refresh it after a change, through useOutletContext().
-// When the data has `locked` set, `lockedTo` is the only page that opens.
-export default function DashboardLayout({ title, links, load, lockedTo }) {
+// When the data has `locked` set, LockedDialog explains why, and `lockedTo` is the
+// only page that opens. Without a `lockedTo`, nothing opens.
+export default function DashboardLayout({ title, links, load, lockedTo, LockedDialog }) {
   const { pathname } = useLocation();
   const { user, logout } = useAuth();
   const entityId = user.entity_id;
@@ -83,8 +84,9 @@ export default function DashboardLayout({ title, links, load, lockedTo }) {
           )}
           {!data && !error && <LoadingSpinner />}
           {data && (data.locked && pathname !== lockedTo
-            ? <Navigate to={lockedTo} replace />
+            ? lockedTo && <Navigate to={lockedTo} replace />
             : <Outlet context={{ data, reload }} />)}
+          {data?.locked && <LockedDialog data={data} />}
         </div>
       </main>
     </div>

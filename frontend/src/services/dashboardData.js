@@ -86,7 +86,8 @@ export async function loadStaffData(entityId) {
     api.get(`${base}/payments`),
   ]);
   const billing = { entity, subscriptions, payments, current: currentSubscription(subscriptions) };
-  // Without an active subscription, the dashboard only shows the subscription page.
+  // Without an active subscription, managers only see the subscription page and
+  // other employees see nothing.
   // This is only on screen: the backend still accepts their requests.
   if (billing.current?.subscription_status !== "Active") return { ...billing, locked: true };
 

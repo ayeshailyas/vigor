@@ -19,7 +19,7 @@ import Onboarding from "./pages/admin/Onboarding";
 import Billing from "./pages/admin/Billing";
 import Plans from "./pages/admin/Plans";
 import Municipalities from "./pages/admin/Municipalities";
-import AdminGyms from "./pages/admin/Gyms";
+import CheckinInstallation from "./pages/admin/CheckinInstallation";
 import Admins from "./pages/admin/Admins";
 
 import StaffOverview from "./pages/staff/Overview";
@@ -82,7 +82,7 @@ function App() {
                   <Route path="onboarding" element={<Onboarding />} />
                   <Route path="municipalities" element={<Municipalities />} />
                   <Route path="billing" element={<Billing />} />
-                  <Route path="gyms" element={<AdminGyms />} />
+                  <Route path="check-in" element={<CheckinInstallation />} />
                   <Route path="admins" element={<Admins />} />
                   <Route path="plans" element={<Plans />} />
                   {/* Old links to pages that were merged or removed */}
@@ -90,7 +90,8 @@ function App() {
                   <Route path="subscriptions" element={<Navigate to="/admin/billing" replace />} />
                   <Route path="payments" element={<Navigate to="/admin/billing" replace />} />
                   <Route path="maintenance" element={<Navigate to="/admin" replace />} />
-                  <Route path="check-in-codes" element={<Navigate to="/admin/gyms" replace />} />
+                  <Route path="check-in-codes" element={<Navigate to="/admin/check-in" replace />} />
+                  <Route path="gyms" element={<Navigate to="/admin/check-in" replace />} />
                 </Route>
               </Route>
 

@@ -1,5 +1,6 @@
 import { CreditCard, Dumbbell, LayoutDashboard, Users, Wrench } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
+import InactiveSubscriptionDialog from "../components/dashboard/InactiveSubscriptionDialog";
 import { useAuth } from "../context/auth";
 import { loadStaffData } from "../services/dashboardData";
 
@@ -16,7 +17,8 @@ export default function StaffLayout() {
   return (
     <DashboardLayout
       title="Employee dashboard" links={user.is_manager ? managerLinks : links}
-      load={loadStaffData} lockedTo="/staff/subscription"
+      load={loadStaffData} LockedDialog={InactiveSubscriptionDialog}
+      lockedTo={user.is_manager ? "/staff/subscription" : undefined}
     />
   );
 }

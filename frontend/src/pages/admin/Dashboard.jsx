@@ -28,17 +28,20 @@ function attentionItems({ entities, payments, planRequests }) {
       text: `${payment.entity_name}: ${formatMoney(payment.amount, payment.currency)} payment`,
       to: "/admin/billing",
     })),
-    ...onboarding.map((entity) => ({
-      id: `onboarding-${entity.entity_id}`,
-      status: "Setting up",
-      text: `${entity.entity_name}: next step is "${nextStep(onboardingSteps(entity, payments)).label}"`,
-      to: "/admin/onboarding",
-    })),
+    ...onboarding.map((entity) => {
+      const next = nextStep(onboardingSteps(entity, payments));
+      return {
+        id: `onboarding-${entity.entity_id}`,
+        status: "Setting up",
+        text: `${entity.entity_name}: ${next.waiting ? "waiting on the city for" : "next step is"} "${next.label}"`,
+        to: "/admin/onboarding",
+      };
+    }),
     ...entities
       .filter((entity) => !onboarding.includes(entity) && entity.current?.subscription_status !== "Active")
       .map((entity) => ({
         id: `entity-${entity.entity_id}`,
-        status: entity.current?.subscription_status ?? "No subscription",
+        status: entity.current?.subscription_status ?? "Inactive",
         text: `${entity.entity_name} has no active subscription`,
         to: "/admin/billing",
       })),

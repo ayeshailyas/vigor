@@ -95,7 +95,7 @@ export default function Billing() {
               <td className="font-medium">{entity.entity_name}</td>
               <td>{subscription?.plan_name ?? "—"}</td>
               <td className="whitespace-nowrap">{subscription ? `${formatMoney(subscription.monthly_price)}/mo` : "—"}</td>
-              <td><StatusBadge status={subscription?.subscription_status ?? "No subscription"} /></td>
+              <td><StatusBadge status={subscription?.subscription_status ?? "Inactive"} /></td>
               <td className="whitespace-nowrap">{formatDate(subscription?.start_date)}</td>
               <td className="whitespace-nowrap">{formatDate(subscription?.end_date)}</td>
               <td>
