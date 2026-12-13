@@ -6,6 +6,7 @@ import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
 import { mockGyms } from "../../data/mockGyms";
 import { mockInventory } from "../../data/mockInventory";
 import { mockReviews } from "../../data/mockReviews";
+import LocationInfo from "../../components/LocationInfo";
 import LocationPrompt from "../../components/LocationPrompt";
 import LocationStatus from "../../components/LocationStatus";
 import { useAuth } from "../../context/auth";
@@ -17,7 +18,7 @@ const steps = [
   {
     icon: MapPin,
     title: "Find a gym near you",
-    text: "Search outdoor gyms by name, neighborhood, or the equipment you want to use.",
+    text: "Search outdoor gyms by name, then narrow them by equipment, rating, or distance.",
   },
   {
     icon: Dumbbell,
@@ -96,7 +97,7 @@ export default function Home() {
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search by gym name or borough"
+                  placeholder="Search by gym name"
                   className="w-full rounded-lg bg-white py-3.5 pl-12 pr-4 text-text shadow-lg outline-none focus:ring-2 focus:ring-secondary"
                 />
               </label>
@@ -150,7 +151,10 @@ export default function Home() {
               <h2 className="mt-2 text-3xl font-bold text-primary sm:text-4xl">
                 {coords ? "Closest outdoor gyms" : "Popular outdoor gyms"}
               </h2>
-              <LocationStatus className="mt-3" />
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <LocationStatus />
+                <LocationInfo />
+              </div>
             </div>
             <Link to="/gyms" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
               See all gyms <ArrowRight className="h-4 w-4" aria-hidden="true" />

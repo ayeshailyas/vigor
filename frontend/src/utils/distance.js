@@ -26,3 +26,18 @@ export function sortByDistance(gyms, coords) {
     .map((gym) => ({ ...gym, distance: distanceInMiles(coords, gym) }))
     .sort((a, b) => a.distance - b.distance);
 }
+
+// Some gyms don't have a position yet.
+export function hasCoordinates(gym) {
+  return [[gym.latitude, 90], [gym.longitude, 180]].every(([value, limit]) => (
+    value !== null && value !== undefined && value !== ""
+    && Number.isFinite(Number(value)) && Math.abs(value) <= limit
+  ));
+}
+
+// Opens Google Maps, which starts from the person's own location and lets them
+// pick walking, transit, or driving. We only send it the gym's position.
+export function directionsUrl(gym) {
+  const destination = hasCoordinates(gym) ? `${gym.latitude},${gym.longitude}` : `${gym.gym_name}, ${gym.address}`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+}

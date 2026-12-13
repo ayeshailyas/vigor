@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@react-leaflet/core": "^3.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "leaflet": "^1.9.4",
+    "leaflet.markercluster": "^2.0.0",
     "lucide-react": "^1.88.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
