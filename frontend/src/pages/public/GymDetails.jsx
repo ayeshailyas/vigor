@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { QrCode } from "lucide-react";
+import { Navigation, QrCode } from "lucide-react";
 import Card from "../../components/Card";
 import EquipmentReportForm from "../../components/EquipmentReportForm";
 import LoadingSpinner from "../../components/LoadingSpinner";
@@ -9,6 +9,7 @@ import { mockGyms } from "../../data/mockGyms";
 import { mockInventory } from "../../data/mockInventory";
 import GymReviews from "../../components/GymReviews";
 import { api } from "../../services/api";
+import { directionsUrl } from "../../utils/distance";
 
 export default function GymDetails({ requests, onReport }) {
   const { id } = useParams();
@@ -42,11 +43,18 @@ export default function GymDetails({ requests, onReport }) {
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:py-16">
-      <Link to={gymList} className="font-semibold text-primary underline">Back to gym listings</Link>
+      <Link to={gymList} state={{ returning: true }} className="font-semibold text-primary underline">Back to gym listings</Link>
       {gym ? (
         <>
           <h1 className="mt-4 text-4xl font-bold text-primary">{gym.gym_name}</h1>
           <p className="mt-2 text-muted">{gym.address}</p>
+          <a
+            href={directionsUrl(gym)} target="_blank" rel="noreferrer"
+            className="mt-2 inline-flex items-center gap-2 py-1 font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            <Navigation className="h-4 w-4" aria-hidden="true" /> Get directions
+            <span className="sr-only">in Google Maps (opens in a new tab)</span>
+          </a>
           <p className="mt-2">{gym.accessibility_info}</p>
           <p className="mt-4 flex items-center gap-2 text-sm text-muted">
             <QrCode className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />

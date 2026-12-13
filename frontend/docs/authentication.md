@@ -238,7 +238,7 @@ The app calls `/api/...` on its own address, and that path is forwarded to the b
 
 Otherwise the cookie would belong to another site, and browsers such as Safari could block it.
 
-The backend also checks the `Origin` of refresh and logout requests. Every address that serves the app must be in the backend's `CORS_ORIGINS`, including any Vercel preview address you want logins to work on.
+The backend also checks the `Origin` of refresh and logout requests. Every address that serves the app must be in the backend's `CORS_ORIGINS`, including any Vercel preview address you want logins to work on. The exception is `npm run dev -- --host`: the dev server passes requests from its network address on as `http://localhost:5173`, so logins work when you test on a phone.
 
 ## Error messages
 

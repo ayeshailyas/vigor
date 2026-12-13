@@ -1,347 +1,272 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { CircleMarker, MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
-import { icon } from "leaflet";
-import "leaflet/dist/leaflet.css";
-import { MapPin, Star } from "lucide-react";
-
-import pinUrl from "leaflet/dist/images/marker-icon.png";
-import pinRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
-import shadowUrl from "leaflet/dist/images/marker-shadow.png";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import { ArrowDown, ArrowUp, List, Map as MapIcon } from "lucide-react";
 
 import Card from "../../components/Card";
-import Input from "../../components/Input";
 import LocationPrompt from "../../components/LocationPrompt";
-import LocationStatus from "../../components/LocationStatus";
+import Select from "../../components/dashboard/Select";
+import ActiveFilters from "../../components/gyms/ActiveFilters";
+import DistanceNote from "../../components/gyms/DistanceNote";
+import GymFilters from "../../components/gyms/GymFilters";
+import GymList from "../../components/gyms/GymList";
+import GymMap from "../../components/gyms/GymMap";
 import { useUserLocation } from "../../context/location";
 import { api } from "../../services/api";
-import { formatDistance, sortByDistance } from "../../utils/distance";
+import { distanceInMiles, hasCoordinates } from "../../utils/distance";
+import { getPlace, resetPlace, savePlace } from "../../utils/explorePlace";
+import { DISTANCES, RATINGS, distanceLabel, ratingLabel } from "../../utils/gymFilters";
 
-const gymIcon = icon({
-  iconUrl: pinUrl,
-  iconRetinaUrl: pinRetinaUrl,
-  shadowUrl,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41],
-});
+const FILTERS = ["search", "equipment", "rating", "within"];
+const views = [
+  { id: "map", label: "Map", icon: MapIcon },
+  { id: "list", label: "List", icon: List },
+];
 
-// The API sends coordinates as numbers, but guard against strings or nulls.
-function toNumber(value) {
-  return value === null || value === undefined || value === "" ? NaN : Number(value);
-}
+const byName = (a, b) => a.gym_name.localeCompare(b.gym_name);
 
-function normalizeGym(gym) {
-  return { ...gym, latitude: toNumber(gym.latitude), longitude: toNumber(gym.longitude) };
-}
+// `compare` sorts in ascending order. Gyms `has` rejects go last in both directions.
+const sorts = {
+  distance: {
+    compare: (a, b) => a.distance - b.distance,
+    has: (gym) => gym.distance !== undefined, ascending: true, labels: ["Closest first", "Farthest first"],
+  },
+  rating: {
+    // More reviews win a tie.
+    compare: (a, b) => Number(a.average_rating) - Number(b.average_rating) || a.total_reviews - b.total_reviews,
+    has: (gym) => gym.total_reviews > 0, ascending: false, labels: ["Lowest first", "Highest first"],
+  },
+};
 
-function hasCoordinates(gym) {
-  return (
-    Number.isFinite(gym.latitude) &&
-    Number.isFinite(gym.longitude) &&
-    Math.abs(gym.latitude) <= 90 &&
-    Math.abs(gym.longitude) <= 180
+function sorter(sort, ascending) {
+  const { compare, has } = sorts[sort];
+  return (a, b) => (
+    Number(has(b)) - Number(has(a)) || (has(a) ? (ascending ? compare(a, b) : compare(b, a)) : 0) || byName(a, b)
   );
 }
 
-// Closest first; gyms without coordinates go to the end in their original order.
-function sortGymsByDistance(gyms, coords) {
-  const located = sortByDistance(gyms.filter(hasCoordinates), coords);
-  return [...located, ...gyms.filter((gym) => !hasCoordinates(gym))];
+function Page({ children }) {
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-16">
+      <h1 className="text-4xl font-bold text-primary">Explore gyms</h1>
+      {children}
+    </section>
+  );
 }
 
-function FitResults({ gyms }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (gyms.length === 0) return;
-
-    const locations = gyms.map((gym) => [gym.latitude, gym.longitude]);
-    map.fitBounds(locations, { padding: [35, 35], maxZoom: 15 });
-  }, [gyms, map]);
-
-  return null;
-}
-
-export default function Gyms() {
+function ExploreGyms({ visit }) {
   const [gyms, setGyms] = useState(null);
   const [failed, setFailed] = useState(false);
   const [equipmentTypes, setEquipmentTypes] = useState([]);
-  // gym_ids that have the chosen equipment, or null when no equipment filter is set.
-  const [equipmentMatches, setEquipmentMatches] = useState(null);
-  const [equipmentFailed, setEquipmentFailed] = useState(false);
-
-  const [filters, setFilters] = useSearchParams();
-  const search = filters.get("search") ?? "";
-  const equipmentId = filters.get("equipment") ?? "";
-
+  // For each equipment type chosen so far, the gym_ids that have it, or null if the request failed.
+  const [equipmentMatches, setEquipmentMatches] = useState({});
   const { coords } = useUserLocation();
-  const mapRef = useRef(null);
-  const mapSectionRef = useRef(null);
-  const markers = useRef(new Map());
+
+  // The view, filters, and sort live in the URL, so the back button and shared
+  // links keep them. Choices that aren't offered are ignored.
+  const [params, setParams] = useSearchParams();
+  const search = params.get("search") ?? "";
+  const equipmentParam = params.get("equipment") ?? "";
+  const equipment = useMemo(() => [...new Set(equipmentParam.split(",").filter((id) => /^\d+$/.test(id)))], [equipmentParam]);
+  const rating = RATINGS.includes(params.get("rating")) ? params.get("rating") : "";
+  const within = DISTANCES.includes(params.get("within")) ? params.get("within") : "";
+  const view = params.get("view") === "list" ? "list" : "map";
+  // Distance is the default, but it needs a location. Until we have one, sort by rating.
+  const sort = params.get("sort") === "rating" || !coords ? "rating" : "distance";
+  // `order=reverse` flips the usual direction: closest or highest rated first. It
+  // belongs to the sort named beside it, so it can't carry over to the other one.
+  const reversed = params.get("order") === "reverse" && params.get("sort") === sort;
+  const ascending = sorts[sort].ascending !== reversed;
 
   // Fetch the gym list and equipment types once when the page opens.
   useEffect(() => {
     const controller = new AbortController();
-
-    async function loadGyms() {
-      try {
-        const data = await api.get("/api/gyms", { signal: controller.signal });
-        if (!Array.isArray(data)) throw new Error("Expected a list of gyms");
-        if (!controller.signal.aborted) setGyms(data.map(normalizeGym));
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
-      }
-    }
-
-    async function loadEquipmentTypes() {
-      try {
-        const data = await api.get("/api/equipment-types", { signal: controller.signal });
-        if (Array.isArray(data) && !controller.signal.aborted) {
-          setEquipmentTypes(data.filter((type) => type.is_active !== false));
-        }
-      } catch {
-        // The equipment filter is optional; the page still works without it.
-      }
-    }
-
-    loadGyms();
-    loadEquipmentTypes();
+    const { signal } = controller;
+    api.get("/api/gyms", { signal }).then(setGyms, () => {
+      if (!signal.aborted) setFailed(true);
+    });
+    // The equipment filter is optional; the page still works without it.
+    api.get("/api/equipment-types", { signal }).then(
+      (types) => setEquipmentTypes(types.filter((type) => type.is_active)),
+      () => {},
+    );
     return () => controller.abort();
   }, []);
 
-  // Ask the API which gyms have the chosen equipment.
+  // Ask the API which gyms have each chosen type of equipment.
   useEffect(() => {
-    if (!equipmentId) return undefined;
-
     const controller = new AbortController();
-    api.get(`/api/gyms?equipment_type_id=${encodeURIComponent(equipmentId)}`, { signal: controller.signal })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setEquipmentFailed(false);
-        setEquipmentMatches(new Set((Array.isArray(data) ? data : []).map((gym) => gym.gym_id)));
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setEquipmentFailed(true);
-      });
-
-    return () => {
-      controller.abort();
-      setEquipmentMatches(null);
-    };
-  }, [equipmentId]);
-
-  function updateFilter(name, value) {
-    const nextFilters = new URLSearchParams(filters);
-    if (value) nextFilters.set(name, value);
-    else nextFilters.delete(name);
-    setFilters(nextFilters, { replace: true });
-  }
-
-  const equipmentLoading = Boolean(equipmentId) && equipmentMatches === null && !equipmentFailed;
-
-  const matchingGyms = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const matches = (gyms ?? []).filter((gym) => {
-      const matchesSearch = `${gym.gym_name} ${gym.address ?? ""}`.toLowerCase().includes(query);
-      const matchesEquipment = !equipmentId || !equipmentMatches || equipmentMatches.has(gym.gym_id);
-      return matchesSearch && matchesEquipment;
+    const save = (id, matches) => setEquipmentMatches((current) => ({ ...current, [id]: matches }));
+    equipment.forEach((id) => {
+      api.get(`/api/gyms?equipment_type_id=${id}`, { signal: controller.signal }).then(
+        (matches) => save(id, new Set(matches.map((gym) => gym.gym_id))),
+        () => {
+          if (!controller.signal.aborted) save(id, null);
+        },
+      );
     });
-    return coords ? sortGymsByDistance(matches, coords) : matches;
-  }, [gyms, search, equipmentId, equipmentMatches, coords]);
+    return () => controller.abort();
+  }, [equipment]);
 
-  const mappedGyms = useMemo(() => matchingGyms.filter(hasCoordinates), [matchingGyms]);
+  const equipmentLoading = equipment.some((id) => equipmentMatches[id] === undefined);
+  const equipmentFailed = equipment.some((id) => equipmentMatches[id] === null);
+  const ready = gyms !== null && !equipmentLoading;
 
-  function showGym(gym) {
-    const marker = markers.current.get(gym.gym_id);
-    if (!mapRef.current || !marker) return;
+  // Coming back from a gym, by its link or the back button, returns people to
+  // where they were. Opening the page any other way starts at the top.
+  const query = params.toString();
+  const isReturning = useNavigationType() === "POP";
+  const { state } = useLocation();
+  const [savedPlace] = useState(() => (isReturning || state?.returning ? getPlace(query) : null));
 
-    mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    mapRef.current.setView(marker.getLatLng(), 16, { animate: false });
-    marker.openPopup();
+  useLayoutEffect(() => {
+    if (!savedPlace) resetPlace();
+  }, [savedPlace]);
+  const restored = useRef(false);
+
+  useLayoutEffect(() => {
+    const saveScroll = () => savePlace({ query, scrollY: window.scrollY });
+    saveScroll();
+    window.addEventListener("scroll", saveScroll, { passive: true });
+    return () => window.removeEventListener("scroll", saveScroll);
+  }, [query]);
+
+  useEffect(() => {
+    if (!ready || restored.current) return;
+    restored.current = true;
+    window.scrollTo(0, savedPlace?.scrollY ?? 0);
+  }, [ready, savedPlace]);
+
+  // The map opens on the results, so it waits for the first full set of them.
+  const [opened, setOpened] = useState(false);
+  if (ready && !opened) setOpened(true);
+
+  // Sets each named parameter, or removes it when the value is empty.
+  function updateParams(changes, fromFilters = true) {
+    // `params` can lag behind quick changes, so start from the address bar.
+    const next = new URLSearchParams(window.location.search);
+    Object.entries(changes).forEach(([name, value]) => (value ? next.set(name, value) : next.delete(name)));
+    // The search box needs to tell these changes from a reset.
+    setParams(next, { replace: true, state: { visit, fromFilters } });
   }
+  const updateParam = (name, value) => updateParams({ [name]: value });
+
+  // Leaves out `fromFilters` so the search box empties too.
+  const resetParams = (names) => updateParams(Object.fromEntries(names.map((name) => [name, ""])), false);
+
+  const results = useMemo(() => {
+    const name = search.trim().toLowerCase();
+    return (gyms ?? [])
+      .map((gym) => (coords && hasCoordinates(gym) ? { ...gym, distance: distanceInMiles(coords, gym) } : gym))
+      .filter((gym) => gym.gym_name.toLowerCase().includes(name))
+      .filter((gym) => equipment.every((id) => !equipmentMatches[id] || equipmentMatches[id].has(gym.gym_id)))
+      .filter((gym) => !rating || Number(gym.average_rating ?? 0) >= Number(rating))
+      // Without a location there's nothing to measure from, so show every gym.
+      .filter((gym) => !within || !coords || gym.distance <= Number(within))
+      .sort(sorter(sort, ascending));
+  }, [gyms, coords, search, equipment, equipmentMatches, rating, within, sort, ascending]);
+  const mapped = useMemo(() => results.filter(hasCoordinates), [results]);
+  const allMapped = useMemo(() => (gyms ?? []).filter(hasCoordinates), [gyms]);
+
+  const linkTo = useCallback((gym) => ({ to: `/gyms/${gym.gym_id}`, state: { gymSearch: query, gym } }), [query]);
 
   if (failed) {
-    return (
-      <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
-        <h1 className="text-4xl font-bold text-primary">Explore gyms</h1>
-        <p className="mt-4 text-danger" role="alert">
-          Couldn’t load gyms. Refresh the page to try again.
-        </p>
-      </section>
-    );
+    return <Page><p className="mt-4 text-danger" role="alert">Couldn't load gyms. Refresh the page to try again.</p></Page>;
+  }
+  if (gyms === null) {
+    return <Page><p className="mt-4 text-muted" role="status">Loading gyms… The first visit can take about a minute.</p></Page>;
   }
 
-  if (gyms === null) {
-    return (
-      <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
-        <h1 className="text-4xl font-bold text-primary">Explore gyms</h1>
-        <p className="mt-4 text-muted" role="status">
-          Loading gyms… The first visit can take about a minute.
-        </p>
-      </section>
-    );
-  }
+  const equipmentName = (id) => equipmentTypes.find((type) => String(type.equipment_type_id) === id)?.equipment_name;
+  const activeFilters = [
+    ...equipment.map((id) => ({
+      key: `equipment-${id}`, label: equipmentName(id) ?? "Equipment",
+      remove: () => updateParam("equipment", equipment.filter((item) => item !== id).join()),
+    })),
+    within && {
+      key: "within", label: `${distanceLabel(within)}${coords ? "" : " (needs your location)"}`,
+      remove: () => updateParam("within", ""),
+    },
+    rating && { key: "rating", label: ratingLabel(rating), remove: () => updateParam("rating", "") },
+    search.trim() && { key: "search", label: `Name: “${search.trim()}”`, remove: () => resetParams(["search"]) },
+  ].filter(Boolean);
+  const SortIcon = ascending ? ArrowUp : ArrowDown;
+  const unmapped = results.length - mapped.length;
 
   return (
-    <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
+    <Page>
       <LocationPrompt />
 
-      <h1 className="text-4xl font-bold text-primary">Explore gyms</h1>
-      <p className="mt-3 text-muted">Find an outdoor gym by name, location, or equipment.</p>
+      <GymFilters
+        values={{ search, equipment, rating, within }} onChange={updateParam}
+        equipmentTypes={equipmentTypes} equipmentFailed={equipmentFailed} canUseDistance={Boolean(coords)}
+      />
+      <DistanceNote ignored={Boolean(within)} />
+      <ActiveFilters filters={activeFilters} onClear={() => resetParams(FILTERS)} />
 
-      <div className="mt-6 grid gap-4 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2">
-        <Input
-          label="Search gyms"
-          type="search"
-          placeholder="Gym name or address"
-          value={search}
-          onChange={(event) => updateFilter("search", event.target.value)}
-        />
-        <label className="flex flex-col gap-2 text-sm font-medium">
-          Equipment
-          <select
-            value={equipmentId}
-            onChange={(event) => updateFilter("equipment", event.target.value)}
-            disabled={equipmentTypes.length === 0}
-            className="w-full rounded-lg border border-border bg-surface px-4 py-2.5 text-base focus:ring-2 focus:ring-primary disabled:opacity-60"
-          >
-            <option value="">All equipment</option>
-            {equipmentTypes.map((type) => (
-              <option key={type.equipment_type_id} value={type.equipment_type_id}>{type.equipment_name}</option>
-            ))}
-          </select>
-          {equipmentFailed && (
-            <span className="text-xs font-normal text-danger">Couldn’t apply the equipment filter.</span>
-          )}
-        </label>
-      </div>
-
-      <div className="my-5 flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-muted">
-          {equipmentLoading
-            ? "Filtering by equipment…"
-            : `${matchingGyms.length} ${matchingGyms.length === 1 ? "gym" : "gyms"} found`}
+      <div className="my-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <p role="status" className="mr-auto text-sm text-muted">
+          {equipmentLoading ? "Filtering by equipment…" : `${results.length} ${results.length === 1 ? "gym" : "gyms"} found`}
         </p>
-        <LocationStatus />
+        {view === "list" && (
+          <div className="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
+            <Select
+              inline label="Sort by" value={sort}
+              onChange={(event) => updateParams({ sort: event.target.value === "rating" ? "rating" : "", order: "" })}
+              options={[
+                { value: "distance", label: coords ? "Distance" : "Distance (location off)", disabled: !coords },
+                { value: "rating", label: "Rating" },
+              ]}
+            />
+            <button
+              type="button" title="Reverse the order"
+              onClick={() => updateParams(reversed ? { order: "" } : { order: "reverse", sort })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm hover:border-primary hover:text-primary"
+            >
+              <SortIcon className="h-4 w-4" aria-hidden="true" /> {sorts[sort].labels[ascending ? 0 : 1]}
+              <span className="sr-only">, reverse the order</span>
+            </button>
+          </div>
+        )}
+        <div role="group" aria-label="View" className="flex rounded-lg border border-border bg-surface p-1">
+          {views.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id} type="button" aria-pressed={view === id}
+              onClick={() => updateParam("view", id === "list" ? id : "")}
+              className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                view === id ? "bg-primary text-white" : "text-muted hover:text-primary"
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div ref={mapSectionRef} className="overflow-hidden rounded-xl border border-border">
-        <MapContainer
-          ref={mapRef}
-          center={[45.5, -73.6]}
-          zoom={11}
-          style={{ height: "55vh", width: "100%" }}
-        >
-          <TileLayer
-            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          />
-
-          <FitResults gyms={mappedGyms} />
-
-          {coords && (
-            <CircleMarker
-              center={[coords.latitude, coords.longitude]}
-              radius={8}
-              pathOptions={{ color: "#14532D", fillColor: "#22C55E", fillOpacity: 0.9, weight: 3 }}
-            >
-              <Popup>You are here</Popup>
-            </CircleMarker>
-          )}
-
-          {mappedGyms.map((gym) => (
-            <Marker
-              key={gym.gym_id}
-              position={[gym.latitude, gym.longitude]}
-              icon={gymIcon}
-              title={gym.gym_name}
-              ref={(marker) => {
-                if (marker) markers.current.set(gym.gym_id, marker);
-                else markers.current.delete(gym.gym_id);
-              }}
-            >
-              <Popup>
-                <strong>{gym.gym_name}</strong>
-                <br />
-                {gym.address}
-                {gym.distance !== undefined && (
-                  <>
-                    <br />
-                    {formatDistance(gym.distance)} away
-                  </>
-                )}
-                <br />
-                <Link to={`/gyms/${gym.gym_id}`} state={{ gymSearch: filters.toString(), gym }}>
-                  View details
-                </Link>
-              </Popup>
-            </Marker>
-          ))}
-        </MapContainer>
-      </div>
-
-      {matchingGyms.length === 0 && !equipmentLoading ? (
-        <Card className="mt-6">
-          <p>No gyms match. Try another search or equipment filter.</p>
-          <button
-            type="button"
-            onClick={() => setFilters({}, { replace: true })}
-            className="mt-3 font-semibold text-primary underline"
-          >
-            Clear filters
-          </button>
-        </Card>
-      ) : (
-        <ul aria-label="Matching gyms" className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {matchingGyms.map((gym) => (
-            <li key={gym.gym_id}>
-              <Card className="flex h-full flex-col">
-                {gym.distance !== undefined && (
-                  <span className="mb-2 self-start rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                    {formatDistance(gym.distance)} away
-                  </span>
-                )}
-                <h2 className="text-xl font-bold text-primary">
-                  <Link
-                    to={`/gyms/${gym.gym_id}`}
-                    state={{ gymSearch: filters.toString(), gym }}
-                    className="underline-offset-4 hover:underline"
-                  >
-                    {gym.gym_name}
-                  </Link>
-                </h2>
-                <p className="mt-2 text-muted">{gym.address}</p>
-                {gym.accessibility_info && <p className="mt-3 text-sm">{gym.accessibility_info}</p>}
-
-                <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-sm">
-                  <span className="flex items-center gap-1">
-                    <Star className="h-4 w-4 fill-warning text-warning" aria-hidden="true" />
-                    {gym.total_reviews > 0 ? (
-                      <>
-                        <strong>{Number(gym.average_rating).toFixed(1)}</strong>
-                        <span className="text-muted">({gym.total_reviews})</span>
-                      </>
-                    ) : (
-                      <span className="text-muted">No reviews yet</span>
-                    )}
-                  </span>
-                  {hasCoordinates(gym) && (
-                    <button
-                      type="button"
-                      onClick={() => showGym(gym)}
-                      className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                    >
-                      <MapPin className="h-4 w-4" aria-hidden="true" /> Show on map
-                    </button>
-                  )}
-                </div>
-              </Card>
-            </li>
-          ))}
-        </ul>
+      {results.length === 0 && !equipmentLoading && (view === "list" || allMapped.length === 0) && (
+        <div className="min-h-[max(65vh,20rem)]">
+          <Card><p>No gyms match. Try a different search, or clear the filters.</p></Card>
+        </div>
       )}
-    </section>
+      {results.length > 0 && view === "list" && opened && (
+        <GymList gyms={results} sort={sort} ascending={ascending} showDistance={Boolean(coords)} linkTo={linkTo} />
+      )}
+      {view === "map" && opened && allMapped.length > 0 && (
+        <GymMap gyms={mapped} allGyms={allMapped} within={coords ? within : ""} linkTo={linkTo} />
+      )}
+      {view === "map" && unmapped > 0 && (
+        <p className="mt-3 text-sm text-muted">
+          {unmapped} {unmapped === 1 ? "gym isn't" : "gyms aren't"} on the map because we don't have {unmapped === 1 ? "its" : "their"} exact location.{" "}
+          <button type="button" onClick={() => updateParam("view", "list")} className="font-semibold text-primary underline">See the list</button>
+        </p>
+      )}
+    </Page>
   );
+}
+
+// Each time the page is opened, from the menu or a link, it starts fresh.
+// Changing filters replaces the URL but carries the visit along.
+export default function Gyms() {
+  const { key, state } = useLocation();
+  const visit = state?.visit ?? key;
+  return <ExploreGyms key={visit} visit={visit} />;
 }
