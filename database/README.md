@@ -1,4 +1,4 @@
-# Vigor database
+# Vigor Database
 
 MySQL schema, test data, queries, views, procedures for Vigor.
 

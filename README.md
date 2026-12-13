@@ -16,36 +16,7 @@ Vigor helps people find free public outdoor gyms near them, see what equipment e
 
 ## Running the app
 
-The web app is in [`frontend/`](frontend/) (React, Vite, Tailwind CSS, Leaflet). You need [Node.js](https://nodejs.org/) 20.19 or newer.
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173. Stop the server with `Ctrl + C`. Other commands: `npm run build`, `npm run preview`, and `npm run lint`.
-
-### Connecting to the API
-
-Explore Gyms loads its gyms and equipment from the backend API, at `http://localhost:8000` by default. To use a different address, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL`. Without the API, Explore Gyms shows "Couldn't load gyms." The other pages still work because they use sample data for now.
-
-The FastAPI backend and MySQL database live on the `backend` branch and aren't merged into `main` yet.
-
-## Trying it out
-
-Login is a demo: it accepts any password for these sample accounts.
-
-| Email | Plan | Can write reviews? |
-|---|---|---|
-| `member1@example.com` | Plus | Yes |
-| `member2@example.com` | Starter | No, until upgraded on the Pricing page |
-
-The checkout is a demo too and doesn't charge anything. Use test card `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC, and any 5-digit ZIP.
-
-**Live vs. sample data:** Explore Gyms uses the live API. Everything else (landing page gyms, gym details, reviews, equipment reports, login, plans, admin dashboard) uses sample data in `frontend/src/data/`. New reviews and reports disappear on refresh.
-
-## Notes
-
-- Contact details in `frontend/src/data/siteInfo.js` are placeholders, including a deliberately invalid phone number.
-- The landing page photo is from [Pexels](https://www.pexels.com/photo/a-squat-rack-at-an-outdoor-gym-6150623/) (free to use).
+1. Set up a local MySQL database. Run`schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, and `seed.sql`in order from `databases/scripts`. Create a database user for the app server and take note of the connection details (host, port, username, password). See `database/README.md` for details.
+2. Run the backend server. See `backend/README.md` for details.
+3. Run the frontend server. See `frontend/README.md` for details.
+4. Access the app locally at `http://localhost:5173/`
