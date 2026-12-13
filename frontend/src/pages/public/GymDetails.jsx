@@ -9,7 +9,10 @@ import GymReviews from "../../components/GymReviews";
 export default function GymDetails({ requests, onReport, reviews, onAddReview }) {
   const { id } = useParams();
   const { state } = useLocation();
-  const gym = mockGyms.find((item) => String(item.gym_id) === id);
+  // Prefer the live gym passed from Explore Gyms; fall back to sample data for direct visits.
+  const gym = String(state?.gym?.gym_id) === id
+    ? state.gym
+    : mockGyms.find((item) => String(item.gym_id) === id);
   const gymList = state?.gymSearch ? `/gyms?${state.gymSearch}` : "/gyms";
   const equipment = mockEquipmentTypes.filter((type) => mockInventory.some(
     (item) => item.gym_id === gym?.gym_id && item.equipment_type_id === type.equipment_type_id,
