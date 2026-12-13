@@ -4,6 +4,7 @@ import Card from "../../components/Card";
 import {
   NewChargeDialog, NewSubscriptionDialog, PaymentDialog, SubscriptionStatusDialog,
 } from "../../components/dashboard/BillingDialogs";
+import ExportButton from "../../components/dashboard/ExportButton";
 import PageHeader from "../../components/dashboard/PageHeader";
 import PaymentTable from "../../components/dashboard/PaymentTable";
 import RowAction from "../../components/dashboard/RowAction";
@@ -12,6 +13,7 @@ import StatCard from "../../components/dashboard/StatCard";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import Table from "../../components/dashboard/Table";
 import { formatDate, formatMoney, isOverdue } from "../../utils/format";
+import { paymentSheet, subscriptionSheet } from "../../utils/reports";
 
 const PAYMENT_STATUSES = ["Pending", "Successful", "Failed", "Refunded"];
 const isLive = (item) => ["Pending", "Active", "Suspended"].includes(item.subscription_status);
@@ -32,6 +34,8 @@ export default function Billing() {
   const unpaid = cityPayments.filter((payment) => payment.payment_status === "Pending");
   const overdue = unpaid.filter(isOverdue);
   const failed = cityPayments.filter((payment) => payment.payment_status === "Failed");
+
+  const shownPayments = cityPayments.filter((payment) => paymentStatus === "All" || payment.payment_status === paymentStatus);
 
   // One row per subscription, and one for each municipality without a live one.
   const rows = shown.flatMap((entity) => [
@@ -58,13 +62,17 @@ export default function Billing() {
   return (
     <div className="space-y-6">
       <PageHeader title="Billing" description="Each municipality's subscription and its payments. Add a charge for each month.">
-        <Select
-          inline label="Municipality" value={entityId} onChange={(event) => setEntityId(event.target.value)}
-          options={[
-            { value: "All", label: "All" },
-            ...entities.map((entity) => ({ value: String(entity.entity_id), label: entity.entity_name })),
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-4">
+          <Select
+            inline label="Municipality" value={entityId} onChange={(event) => setEntityId(event.target.value)}
+            options={[
+              { value: "All", label: "All" },
+              ...entities.map((entity) => ({ value: String(entity.entity_id), label: entity.entity_name })),
+            ]}
+          />
+          {/* Exports what the filters on this page are showing. */}
+          <ExportButton name="billing" getSheets={() => [subscriptionSheet(rows), paymentSheet(shownPayments)]} />
+        </div>
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -117,8 +125,7 @@ export default function Billing() {
           />
         </div>
         <PaymentTable
-          payments={cityPayments.filter((payment) => paymentStatus === "All" || payment.payment_status === paymentStatus)}
-          showCity renderAction={renderPaymentAction}
+          payments={shownPayments} showCity renderAction={renderPaymentAction}
         />
       </Card>
 
