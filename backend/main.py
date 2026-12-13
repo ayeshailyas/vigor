@@ -2620,6 +2620,266 @@ def cancel_subscription(
         if conn:
             conn.close()
 
+#~~~~~~~~~~~~~~~#
+# PLAN REQUESTS #
+#~~~~~~~~~~~~~~~#
+
+PLAN_REQUEST_SQL = """
+    SELECT r.plan_request_id, r.plan_id, p.plan_name, p.monthly_price, r.entity_id,
+           r.city_name, r.contact_name, r.contact_email, r.contact_phone, r.message,
+           r.request_status, r.created_at, r.updated_at
+    FROM PlanRequests r
+    JOIN SubscriptionPlans p ON p.plan_id = r.plan_id
+"""
+
+def lock_pending_plan_request(cursor, plan_request_id: int) -> dict:
+    cursor.execute(
+        """
+        SELECT plan_request_id, plan_id, city_name, contact_email,
+               contact_phone, request_status
+        FROM PlanRequests
+        WHERE plan_request_id = %s
+        FOR UPDATE
+        """,
+        (plan_request_id,),
+    )
+    plan_request = cursor.fetchone()
+    if not plan_request:
+        raise HTTPException(status_code=404, detail="Plan request not found")
+    if plan_request["request_status"] != "Pending":
+        raise HTTPException(
+            status_code=409,
+            detail=f"This request was already {plan_request['request_status'].lower()}",
+        )
+    return plan_request
+
+@app.post("/api/plan-requests", status_code=201)
+def create_plan_request(body: dict):
+    plan_id = body.get("plan_id")
+    if not isinstance(plan_id, int) or isinstance(plan_id, bool):
+        raise HTTPException(status_code=400, detail="plan_id (int) is required")
+
+    # Field name -> longest value allowed
+    limits = {
+        "city_name": 150,
+        "contact_name": 200,
+        "contact_email": 255,
+        "contact_phone": 30,
+        "message": 1000,
+    }
+    fields = {}
+    for name, limit in limits.items():
+        value = body.get(name)
+        if value is not None and not isinstance(value, str):
+            raise HTTPException(status_code=400, detail=f"{name} must be a string")
+        fields[name] = (value or "").strip() or None
+        if fields[name] and len(fields[name]) > limit:
+            raise HTTPException(
+                status_code=400, detail=f"{name} must be {limit} characters or fewer"
+            )
+
+    if not all([fields["city_name"], fields["contact_name"], fields["contact_email"]]):
+        raise HTTPException(
+            status_code=400,
+            detail="city_name, contact_name, and contact_email are required",
+        )
+    if "@" not in fields["contact_email"]:
+        raise HTTPException(status_code=400, detail="contact_email must be a valid email")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_request_id
+            FROM PlanRequests
+            WHERE city_name = %s AND contact_email = %s AND request_status = 'Pending'
+            LIMIT 1
+            """,
+            (fields["city_name"], fields["contact_email"]),
+        )
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=409,
+                detail="We already have your request and will be in touch",
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO PlanRequests (
+                plan_id, city_name, contact_name, contact_email, contact_phone, message
+            )
+            SELECT plan_id, %s, %s, %s, %s, %s
+            FROM SubscriptionPlans
+            WHERE plan_id = %s AND is_active = TRUE
+            """,
+            (*fields.values(), plan_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="That plan isn't available")
+        conn.commit()
+        return {"plan_request_id": cursor.lastrowid, "request_status": "Pending"}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/plan-requests")
+def list_plan_requests(
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = PLAN_REQUEST_SQL
+        params = []
+        if status:
+            sql += " WHERE r.request_status = %s"
+            params.append(status)
+        sql += " ORDER BY r.created_at DESC, r.plan_request_id DESC"
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/plan-requests/{plan_request_id}/approve")
+def approve_plan_request(
+    plan_request_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    # Optional: attach to a municipality that already exists instead of creating one.
+    entity_id = body.get("entity_id")
+    if entity_id is not None and (
+        not isinstance(entity_id, int) or isinstance(entity_id, bool)
+    ):
+        raise HTTPException(status_code=400, detail="entity_id must be an integer")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+        plan_request = lock_pending_plan_request(cursor, plan_request_id)
+
+        if entity_id is None:
+            cursor.execute(
+                """
+                INSERT INTO MunicipalEntities (entity_name, contact_email, contact_phone)
+                VALUES (%s, %s, %s)
+                """,
+                (
+                    plan_request["city_name"],
+                    plan_request["contact_email"],
+                    plan_request["contact_phone"],
+                ),
+            )
+            entity_id = cursor.lastrowid
+
+        cursor.execute(
+            """
+            INSERT INTO MunicipalSubscriptions (
+                entity_id, plan_id, monthly_price, start_date, subscription_status
+            )
+            SELECT e.entity_id, p.plan_id, p.monthly_price, CURRENT_DATE(), 'Pending'
+            FROM MunicipalEntities e
+            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (plan_request["plan_id"], entity_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=409,
+                detail="The municipality is inactive or the plan has been retired",
+            )
+
+        cursor.execute(
+            """
+            UPDATE PlanRequests
+            SET request_status = 'Approved', entity_id = %s
+            WHERE plan_request_id = %s
+            """,
+            (entity_id, plan_request_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            PLAN_REQUEST_SQL + " WHERE r.plan_request_id = %s", (plan_request_id,)
+        )
+        return cursor.fetchone()
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/plan-requests/{plan_request_id}/decline")
+def decline_plan_request(
+    plan_request_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+        lock_pending_plan_request(cursor, plan_request_id)
+        cursor.execute(
+            """
+            UPDATE PlanRequests
+            SET request_status = 'Declined'
+            WHERE plan_request_id = %s
+            """,
+            (plan_request_id,),
+        )
+        conn.commit()
+
+        cursor.execute(
+            PLAN_REQUEST_SQL + " WHERE r.plan_request_id = %s", (plan_request_id,)
+        )
+        return cursor.fetchone()
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 #~~~~~~~~~~#
 # PAYMENTS #
 #~~~~~~~~~~#

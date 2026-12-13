@@ -1,32 +1,17 @@
-import { Outlet, Link } from "react-router-dom";
-import LogoutButton from "../components/LogoutButton";
+import { Building2, CreditCard, Inbox, LayoutDashboard, Receipt, Tags, Wrench } from "lucide-react";
+import DashboardLayout from "./DashboardLayout";
+import { loadAdminData } from "../services/dashboardData";
+
+const links = [
+  { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/admin/requests", label: "Plan requests", icon: Inbox },
+  { to: "/admin/subscriptions", label: "Subscriptions", icon: CreditCard },
+  { to: "/admin/payments", label: "Payments", icon: Receipt },
+  { to: "/admin/plans", label: "Plans", icon: Tags },
+  { to: "/admin/municipalities", label: "Municipalities", icon: Building2 },
+  { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
+];
 
 export default function AdminLayout() {
-  return (
-    <div className="min-h-screen flex flex-col">
-
-      <header className="bg-primary text-white px-6 py-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">Vigor Admin</h1>
-        <LogoutButton className="border-white hover:bg-primary-hover" />
-      </header>
-
-      <div className="flex flex-1">
-
-        <aside className="w-56 bg-surface border-r border-border p-6">
-          <nav className="flex flex-col gap-4">
-
-            <Link to="/admin">Dashboard</Link>
-
-            <Link to="/">Back to Vigor</Link>
-
-          </nav>
-        </aside>
-
-        <main className="flex-1 min-w-0">
-          <Outlet />
-        </main>
-
-      </div>
-    </div>
-  );
+  return <DashboardLayout title="Admin dashboard" links={links} load={loadAdminData} />;
 }

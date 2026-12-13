@@ -4,6 +4,8 @@ erDiagram
   MunicipalEntities ||--o{ MunicipalSubscriptions : purchases
   SubscriptionPlans ||--o{ MunicipalSubscriptions : "is chosen in"
   MunicipalSubscriptions ||--o{ Payments : generates
+  SubscriptionPlans ||--o{ PlanRequests : "is requested in"
+  MunicipalEntities |o--o{ PlanRequests : "results from"
   OutdoorGyms ||--o{ EquipmentInventory : contains
   EquipmentTypes ||--o{ EquipmentInventory : "stocked as"
   Users ||--o{ Reviews : writes
@@ -117,6 +119,20 @@ erDiagram
     TEXT status_notes
     TIMESTAMP created_at
   }
+  PlanRequests {
+    INT plan_request_id PK
+    INT plan_id FK
+    INT entity_id FK
+    VARCHAR(150) city_name
+    VARCHAR(200) contact_name
+    VARCHAR(255) contact_email
+    VARCHAR(30) contact_phone
+    TEXT message
+    VARCHAR(30) request_status
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+
   MunicipalSubscriptions {
     INT subscription_id PK
     INT entity_id FK

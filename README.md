@@ -10,9 +10,10 @@ Vigor helps people find free public outdoor gyms near them, see what equipment e
 - **Explore gyms**: a map with a pin for every gym, loaded from the live API. Search by name or address, filter by equipment, and sort by distance from you.
 - **Location prompt** that asks before using your location. It stays in the browser and is never saved.
 - **Gym pages** with equipment, reviews, and a form to report broken equipment.
-- **Reviews**: anyone can read them. Members on the Plus or Pro plan can write one review per gym.
-- **Subscription plans** (Starter, Plus, Pro) with monthly or yearly billing (15% off yearly) and a demo checkout.
-- **Admin dashboard** with stats, maintenance reports, a gym overview, and recent activity.
+- **Reviews**: anyone can read them. Members can write one review per gym.
+- **For Cities** page: Vigor is free for members. Cities and parks departments see the plans here and send a request, which an admin approves or declines in the dashboard.
+- **Admin dashboard**: manage municipal subscriptions, payments, plans, municipalities, and their employees, and see every maintenance report.
+- **Employee dashboard**: city employees update maintenance reports and equipment for their own gyms, and see their city's subscription.
 
 ## Running the app
 

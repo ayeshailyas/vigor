@@ -13,7 +13,7 @@ MySQL schema, test data, queries, views, procedures for Vigor.
 
 | File                                                                                            | Purpose                                                         |
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `schema.sql`                                                                                  | Creates database `vigor`, 13 tables and `schema_migrations` |
+| `schema.sql`                                                                                  | Creates database `vigor`, 14 tables and `schema_migrations` |
 | `indexes.sql`                                                                                 | Secondary indexes matched to `queries.sql`                    |
 | `views.sql`                                                                                   | 4 views                                                         |
 | `functions.sql`                                                                               | 2 functions, 2 procedures                                       |
@@ -29,7 +29,8 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 1. Install MySQL Server 8.4 and Workbench; confirm you can connect.
 2. Run in order, in one connection: `schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, then `seed.sql`.
    Workbench: File > Open SQL Script, then Execute (lightning icon). Command line: `mysql -u root -p < schema.sql` and so on.
-3. Check: `USE vigor; SHOW TABLES;` shows 14 tables, plus 4 views.
+3. Check: `USE vigor; SHOW TABLES;` shows 15 tables, plus 4 views.
+   Already have an older `vigor` database? See [Updating an existing database](#updating-an-existing-database).
 4. Reload from scratch: run `dev_reset.sql`, then step 2 again.
 5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` (Member), `priya.shah@rivermark.example` (Staff, Rivermark), `avery.quinn@vigor.example` (Admin).
 
@@ -63,6 +64,7 @@ The backend's own account doesn't need to create tables. It needs `SELECT, INSER
 - EquipmentTypes to EquipmentInventory: `RESTRICT`; to MaintenanceRequests: `SET NULL`.
 - Users to Reviews, MaintenanceRequests, MaintenanceUpdates, Checkins: `RESTRICT`. Deactivate with `is_active`. Users to UserSessions: `CASCADE` (login sessions are disposable).
 - MunicipalSubscriptions to Payments: `RESTRICT`.
+- SubscriptionPlans and MunicipalEntities to PlanRequests: `RESTRICT`.
 - `ON UPDATE CASCADE` everywhere except `Users.entity_id` and `MunicipalSubscriptions.entity_id`, which use `RESTRICT` (MySQL does not allow CASCADE on a column used in a CHECK or generated column).
 
 ## Business rules enforced in the database

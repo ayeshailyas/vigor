@@ -82,7 +82,7 @@ Database and validation errors are mapped to standard HTTP status codes:
 
 ---
 
-## API Surface (58 Endpoints + Health)
+## API Surface (62 Endpoints + Health)
 
 Full schemas and live request testing are available at `/docs`.
 
@@ -92,6 +92,6 @@ Full schemas and live request testing are available at `/docs`.
 4. **Equipment & Inventory** — public catalog & gym inventory, admin equipment type management, and staff-scoped inventory CRUD.
 5. **Reviews** — public gym reviews, member review history, and member CRUD (one review per user per gym).
 6. **Maintenance** — member issue submission & soft cancellation, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
-7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality).
+7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality). Also plan requests: cities ask for a plan publicly, and an admin approves (creating the municipality and a pending subscription) or declines.
 8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment confirmation (auto-activates pending subscriptions).
 9. **Check-ins** — member gym check-ins, member check-in history, and staff/admin gym check-in logs.

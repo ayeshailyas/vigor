@@ -1,7 +1,7 @@
-const landingPages = { Admin: "/admin", Staff: "/preview/staff", Member: "/gyms" };
+import { dashboardPath } from "../context/auth";
 
-export function landingPage(role) {
-  return landingPages[role] ?? "/gyms";
+export function landingPage(user) {
+  return dashboardPath(user) ?? "/gyms";
 }
 
 // Router state for links to /login and /register. It remembers the whole
@@ -11,7 +11,7 @@ export function loginState(location) {
   return onAuthPage ? location.state : { from: location };
 }
 
-// Members return to the page they came from. Staff and admins have a fixed page.
+// Members return to the page they came from. Staff and admins go to their dashboard.
 export function afterLogin(user, state) {
-  return user.role === "Member" && state?.from ? state.from : landingPage(user.role);
+  return user.role === "Member" && state?.from ? state.from : landingPage(user);
 }

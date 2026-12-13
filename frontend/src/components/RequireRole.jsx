@@ -10,6 +10,6 @@ export default function RequireRole({ role }) {
 
   if (status === "loading") return <LoadingSpinner />;
   if (!user) return <Navigate to={loggedOut ? "/" : "/login"} replace />;
-  if (user.role !== role) return <Navigate to={landingPage(user.role)} replace />;
+  if (user.role !== role) return <Navigate to={landingPage(user)} replace />;
   return <Outlet />;
 }

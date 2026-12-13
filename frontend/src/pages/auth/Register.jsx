@@ -90,6 +90,10 @@ export default function Register() {
           Already have an account?{" "}
           <Link to="/login" state={state} className="font-semibold text-primary underline">Log in</Link>
         </p>
+        <p className="mt-2 text-sm text-muted">
+          Signing up for a city or parks department?{" "}
+          <Link to="/for-cities" className="font-semibold text-primary underline">See Vigor for cities</Link>
+        </p>
       </Card>
     </section>
   );

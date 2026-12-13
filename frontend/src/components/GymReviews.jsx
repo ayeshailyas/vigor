@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Lock, Star } from "lucide-react";
+import { Star } from "lucide-react";
 import Button from "./Button";
 import Card from "./Card";
 import { useAuth } from "../context/auth";
-import { canWriteReviews, reviewPlan } from "../data/mockPlans";
 import { mockUsers } from "../data/mockUsers";
 import { loginState } from "../utils/authRedirect";
 
@@ -110,16 +109,8 @@ function WriteReview({ user, alreadyReviewed, onSubmit }) {
     );
   }
 
-  if (!canWriteReviews(user.plan_id)) {
-    return (
-      <div className="mt-4 flex items-start gap-3 rounded-lg border border-secondary/40 bg-green-50 p-4 text-sm">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        <p>
-          Writing reviews is part of <strong>{reviewPlan.name}</strong> and above.{" "}
-          <Link to="/pricing" className="font-semibold text-primary underline">See plans</Link>
-        </p>
-      </div>
-    );
+  if (user.role !== "Member") {
+    return <p className="mt-4 text-sm text-muted">Only member accounts can write reviews.</p>;
   }
 
   if (alreadyReviewed) {

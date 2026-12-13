@@ -4,21 +4,9 @@ import { authService } from "../services/auth";
 import { endSession, hasSession, SESSION_KEY, setToken, startSession } from "../services/session";
 import { AuthContext } from "./auth";
 
-// Member plans have no backend yet, so plan changes stay in this browser.
-const PLANS_KEY = "vigor.memberPlans";
-const DEFAULT_PLAN_ID = 1;
-
 const EXPIRED_NOTICE = "Your session has expired. Please log in again.";
 const UNAVAILABLE_NOTICE = "We couldn't restore your session. Refresh the page to try again, or log in.";
 const LOGOUT_NOTICE = "You're logged out on this page, but we couldn't reach Vigor to finish. We'll try again the next time you open Vigor in this browser.";
-
-function loadPlans() {
-  try {
-    return JSON.parse(localStorage.getItem(PLANS_KEY)) ?? {};
-  } catch {
-    return {};
-  }
-}
 
 function signedOut(extra) {
   return { status: "anonymous", account: null, notice: "", loggedOut: false, ...extra };
@@ -32,12 +20,7 @@ export default function AuthProvider({ children }) {
   const [session, setSession] = useState(() => (
     hasSession() ? { ...signedOut(), status: "loading" } : signedOut()
   ));
-  const [planChanges, setPlanChanges] = useState(loadPlans);
-  const { status, account, notice, loggedOut } = session;
-
-  useEffect(() => {
-    localStorage.setItem(PLANS_KEY, JSON.stringify(planChanges));
-  }, [planChanges]);
+  const { status, account: user, notice, loggedOut } = session;
 
   const expireSession = useCallback(() => {
     endSession();
@@ -104,17 +87,9 @@ export default function AuthProvider({ children }) {
     setSession((current) => ({ ...current, notice: "" }));
   }
 
-  function changePlan(planId) {
-    if (account) setPlanChanges((current) => ({ ...current, [account.user_id]: planId }));
-  }
-
-  const user = account
-    ? { ...account, plan_id: planChanges[account.user_id] ?? DEFAULT_PLAN_ID }
-    : null;
-
   return (
     <AuthContext.Provider
-      value={{ user, status, notice, loggedOut, register, login, logout, dismissNotice, changePlan }}
+      value={{ user, status, notice, loggedOut, register, login, logout, dismissNotice }}
     >
       {children}
     </AuthContext.Provider>

@@ -18,7 +18,7 @@ Login / Register page
         │                                     │
         │ user, status                        └─ adds the token, renews it after a 401
         ▼
-Navbar, RequireRole, GuestOnly, Pricing, GymReviews, ...
+Navbar, RequireRole, GuestOnly, DashboardLayout, GymReviews, ...
 ```
 
 ## The two tokens
@@ -45,14 +45,13 @@ All paths are inside `frontend/src/`.
 |---|---|
 | `pages/auth/Login.jsx` | Login form and its error messages |
 | `pages/auth/Register.jsx` | Registration form and its error messages |
-| `pages/auth/StaffPreview.jsx` | Staff landing page (sample data) |
 | `components/PasswordChecklist.jsx` | Password rules that tick off as the user types |
 | `components/LogoutButton.jsx` | Logs out and goes to the home page |
 | `components/SessionNotice.jsx` | Banner explaining why the user was signed out |
 | `components/RequireRole.jsx` | Limits routes to one role |
 | `components/GuestOnly.jsx` | Wraps `/login` and `/register`, and redirects signed-in users |
 | `context/AuthProvider.jsx` | Holds the session and the auth actions |
-| `context/auth.js` | `AuthContext` and the `useAuth()` hook |
+| `context/auth.js` | `AuthContext`, the `useAuth()` hook, and `dashboardPath()`, which maps a role to its dashboard |
 | `services/auth.js` | Calls to the auth endpoints |
 | `services/api.js` | Shared API client: sends the access token, renews it after a 401, and turns failures into `ApiError` |
 | `services/session.js` | Holds the access token in memory and the session marker |
@@ -85,7 +84,6 @@ Registration always creates a `Member`. The request can't choose a role.
 | `logout()` | Clears the session |
 | `notice`, `dismissNotice()` | Message shown by `SessionNotice` |
 | `loggedOut` | `true` after the user logs out, so guarded pages go to `/` instead of `/login` |
-| `changePlan(planId)` | Demo only. Saves a member's plan in this browser |
 
 Using it in a component:
 
@@ -134,17 +132,17 @@ These checks confirm that an email looks valid, not that the address exists.
 
 | Route | Who can view it | Everyone else |
 |---|---|---|
-| `/`, `/gyms`, `/gyms/:id`, `/pricing` | Everyone, no login needed | – |
+| `/`, `/gyms`, `/gyms/:id`, `/for-cities` | Everyone, no login needed | – |
 | `/login`, `/register` | Signed-out visitors | Redirected as described below |
-| `/preview/staff` | Staff | Signed out: `/login`. Other roles: their own page |
-| `/admin` | Admin | Signed out: `/login`. Other roles: their own page |
+| `/staff` and its subpages | Staff | Signed out: `/login`. Other roles: their own page |
+| `/admin` and its subpages | Admin | Signed out: `/login`. Other roles: their own page |
 
 After signing in:
 
 | Role | Goes to |
 |---|---|
 | Member | The page they were on before, or `/gyms` if there isn't one |
-| Staff | `/preview/staff` |
+| Staff | `/staff` |
 | Admin | `/admin` |
 
 Links to `/login` pass `state={loginState(location)}` so members can return to their page. Use the same helper for any new login link.
@@ -153,7 +151,7 @@ To protect a new page, nest its route:
 
 ```jsx
 <Route element={<RequireRole role="Admin" />}>
-  <Route path="/admin/reports" element={<Reports />} />
+  <Route path="/reports" element={<Reports />} />
 </Route>
 ```
 
@@ -213,4 +211,4 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **A role change shows in the app after a page reload.** The backend applies it within 15 minutes either way.
 - **An idle page doesn't notice that its session ended** until it makes a request that needs login.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.
-- **Member plans and most page data are still sample data.** Sample reviews use user IDs that overlap with real accounts, so a real user may see "(you)" on a sample review.
+- **Reviews are still sample data.** They use user IDs that overlap with real accounts, so a real user may see "(you)" on a sample review.
