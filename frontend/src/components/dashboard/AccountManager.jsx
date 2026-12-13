@@ -1,6 +1,6 @@
 import { useState } from "react";
-import Input from "../Input";
-import FormDialog from "./FormDialog";
+import AddAccountDialog from "./AddAccountDialog";
+import OptionDialog from "./OptionDialog";
 import RowAction from "./RowAction";
 import TemporaryPasswordDialog from "./TemporaryPasswordDialog";
 import { useAuth } from "../../context/auth";
@@ -10,48 +10,62 @@ function Tag({ children, className = "bg-gray-100 text-gray-700" }) {
   return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${className}`}>{children}</span>;
 }
 
-// Lists accounts, with adding, resetting passwords, and deactivating. `path` is
-// the endpoint that creates them. `noun` is what one is called, like "employee".
+// Lists accounts, with adding and managing them. `path` is the endpoint that
+// creates them. `noun` is what one is called, like "employee".
 export default function AccountManager({ title, noun, accounts, path, canHaveManagers = false, reload }) {
   const { user: me } = useAuth();
-  // The open dialog: { type: "add" | "reset" | "deactivate" | "manager", account }
-  const [dialog, setDialog] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [managing, setManaging] = useState(null);
   const [issued, setIssued] = useState(null);
-  const account = dialog?.account;
-  const name = account && `${account.first_name} ${account.last_name}`;
-  const close = () => setDialog(null);
+  const hasManager = accounts.some((account) => account.is_active && account.is_manager);
+  // Managers first, then everyone else, with deactivated accounts last.
+  const rows = [...accounts].sort((a, b) => b.is_active - a.is_active || b.is_manager - a.is_manager);
 
-  async function add({ is_manager: manager, ...fields }) {
-    const body = canHaveManagers ? { ...fields, is_manager: manager === "on" } : fields;
-    setIssued(await api.post(path, body));
+  async function showPassword(result) {
+    setIssued(result);
     await reload();
   }
 
-  async function reset() {
-    setIssued(await api.post(`/api/users/${account.user_id}/reset-password`));
-    await reload();
-  }
-
-  async function deactivate() {
-    await api.delete(`/api/users/${account.user_id}`);
-    await reload();
-  }
-
-  async function toggleManager() {
-    await api.patch(`${path}/${account.user_id}`, { is_manager: !account.is_manager });
-    await reload();
+  function optionsFor(account) {
+    const url = `/api/users/${account.user_id}`;
+    return [
+      {
+        label: "Reset password",
+        text: "For when they're locked out. They're logged out everywhere, and you get a temporary password to share with them.",
+        onSubmit: async () => showPassword(await api.post(`${url}/reset-password`)),
+      },
+      ...(canHaveManagers ? [{
+        label: account.is_manager ? "Remove as manager" : "Make manager",
+        text: account.is_manager
+          ? "They keep their employee account but can't manage other people's."
+          : "They can add, reset, and deactivate this city's employee accounts, including other managers.",
+        onSubmit: async () => {
+          await api.patch(`${path}/${account.user_id}`, { is_manager: !account.is_manager });
+          await reload();
+        },
+      }] : []),
+      {
+        label: "Deactivate account",
+        text: "For when they leave. It can't be undone from here, and their email can't be used for a new account.",
+        danger: true,
+        onSubmit: async () => {
+          await api.delete(url);
+          await reload();
+        },
+      },
+    ];
   }
 
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-semibold">{title}</h2>
-        <RowAction onClick={() => setDialog({ type: "add" })}>Add {noun}</RowAction>
+        <h3 className="font-semibold">{title}</h3>
+        <RowAction onClick={() => setAdding(true)}>Add {noun}</RowAction>
       </div>
-      {accounts.length === 0 ? <p className="mt-2 text-sm text-muted">No {noun}s yet.</p> : (
+      {rows.length === 0 ? <p className="mt-2 text-sm text-muted">No {noun}s yet.</p> : (
         <ul className="mt-1 divide-y divide-border text-sm">
-          {accounts.map((item) => (
-            <li key={item.user_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+          {rows.map((item) => (
+            <li key={item.user_id} className="flex items-center justify-between gap-4 py-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-medium">{item.first_name} {item.last_name}</p>
@@ -63,61 +77,24 @@ export default function AccountManager({ title, noun, accounts, path, canHaveMan
               </div>
               {!item.is_active && <span className="text-xs text-muted">Deactivated</span>}
               {Boolean(item.is_active) && item.user_id !== me.user_id && (
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  {canHaveManagers && (
-                    <RowAction onClick={() => setDialog({ type: "manager", account: item })}>
-                      {item.is_manager ? "Remove as manager" : "Make manager"}
-                    </RowAction>
-                  )}
-                  <RowAction onClick={() => setDialog({ type: "reset", account: item })}>Reset password</RowAction>
-                  <RowAction danger onClick={() => setDialog({ type: "deactivate", account: item })}>Deactivate</RowAction>
-                </div>
+                <RowAction onClick={() => setManaging(item)} aria-label={`Manage ${item.first_name} ${item.last_name}`}>Manage</RowAction>
               )}
             </li>
           ))}
         </ul>
       )}
 
-      {dialog?.type === "add" && (
-        <FormDialog title={`Add ${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`} submitLabel={`Add ${noun}`} onSubmit={add} onClose={close}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="First name" name="first_name" autoComplete="off" maxLength={100} required />
-            <Input label="Last name" name="last_name" autoComplete="off" maxLength={100} required />
-          </div>
-          <Input label="Email" name="email" type="email" autoComplete="off" maxLength={255} required />
-          {canHaveManagers && (
-            <label className="flex items-start gap-3 text-sm">
-              <input type="checkbox" name="is_manager" className="mt-0.5 h-4 w-4 accent-primary" />
-              <span>
-                <span className="font-medium">Make them a manager</span>
-                <span className="block text-muted">Managers can add, reset, and deactivate this city's employee accounts.</span>
-              </span>
-            </label>
-          )}
-          <p className="text-sm text-muted">You'll get a temporary password to share with them.</p>
-        </FormDialog>
+      {adding && (
+        <AddAccountDialog
+          noun={noun} path={path} canHaveManagers={canHaveManagers} defaults={{ is_manager: !hasManager }}
+          onAdded={showPassword} onClose={() => setAdding(false)}
+        />
       )}
-      {dialog?.type === "reset" && (
-        <FormDialog title={`Reset ${name}'s password?`} submitLabel="Reset password" onSubmit={reset} onClose={close}>
-          <p className="text-sm text-muted">Their current password will stop working and they'll be logged out everywhere. You'll get a temporary password to share with them.</p>
-        </FormDialog>
-      )}
-      {dialog?.type === "deactivate" && (
-        <FormDialog title={`Deactivate ${name}?`} submitLabel="Deactivate" danger onSubmit={deactivate} onClose={close}>
-          <p className="text-sm text-muted">They won't be able to log in again. There's no way to reactivate an account from here yet.</p>
-        </FormDialog>
-      )}
-      {dialog?.type === "manager" && (
-        <FormDialog
-          title={account.is_manager ? `Remove ${name} as a manager?` : `Make ${name} a manager?`}
-          submitLabel={account.is_manager ? "Remove as manager" : "Make manager"} onSubmit={toggleManager} onClose={close}
-        >
-          <p className="text-sm text-muted">
-            {account.is_manager
-              ? "They'll keep their employee account but won't be able to manage other people's."
-              : "They'll be able to add, reset, and deactivate this city's employee accounts, including other managers."}
-          </p>
-        </FormDialog>
+      {managing && (
+        <OptionDialog
+          title={`Manage ${managing.first_name} ${managing.last_name}`}
+          options={optionsFor(managing)} onClose={() => setManaging(null)}
+        />
       )}
       {issued && (
         <TemporaryPasswordDialog user={issued.user} password={issued.temporary_password} onClose={() => setIssued(null)} />

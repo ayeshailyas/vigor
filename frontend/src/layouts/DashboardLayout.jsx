@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ArrowLeft, LogOut } from "lucide-react";
 import Button from "../components/Button";
 import ErrorMessage from "../components/ErrorMessage";
@@ -8,7 +8,9 @@ import { useAuth } from "../context/auth";
 
 // Shared shell for the admin and employee dashboards. It loads the data once;
 // pages read it, and refresh it after a change, through useOutletContext().
-export default function DashboardLayout({ title, links, load }) {
+// When the data has `locked` set, `lockedTo` is the only page that opens.
+export default function DashboardLayout({ title, links, load, lockedTo }) {
+  const { pathname } = useLocation();
   const { user, logout } = useAuth();
   const entityId = user.entity_id;
   const [{ data, error }, setState] = useState({ data: null, error: null });
@@ -45,7 +47,7 @@ export default function DashboardLayout({ title, links, load }) {
         </div>
 
         <nav aria-label={title} className="flex gap-1 overflow-x-auto px-3 py-3 lg:flex-1 lg:flex-col">
-          {links.map(({ to, label, icon: Icon, end }) => (
+          {(data?.locked ? links.filter((link) => link.to === lockedTo) : links).map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={linkStyle}>
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {label}
@@ -79,7 +81,10 @@ export default function DashboardLayout({ title, links, load }) {
               <Button variant="outline" onClick={reload}>Try again</Button>
             </div>
           )}
-          {data ? <Outlet context={{ data, reload }} /> : !error && <LoadingSpinner />}
+          {!data && !error && <LoadingSpinner />}
+          {data && (data.locked && pathname !== lockedTo
+            ? <Navigate to={lockedTo} replace />
+            : <Outlet context={{ data, reload }} />)}
         </div>
       </main>
     </div>

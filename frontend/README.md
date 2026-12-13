@@ -23,7 +23,7 @@ These accounts come from `database/scripts/seed.sql` and all use the password `V
 | --------------------------------- | ----------------------- | -------- |
 | `avery.quinn@vigor.example`       | Admin                   | `/admin` |
 | `priya.shah@rivermark.example`    | City manager (Rivermark) | `/staff` |
-| `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow) | `/staff` |
+| `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow, whose subscription has expired) | `/staff/subscription` |
 | `maya.chen@example.com`           | Member                  | The page they came from, or `/gyms` |
 
 You can also create a member account at `/register`. See [docs/authentication.md](docs/authentication.md) for how auth works.

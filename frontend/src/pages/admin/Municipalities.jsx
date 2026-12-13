@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import Button from "../../components/Button";
 import Card from "../../components/Card";
 import Input from "../../components/Input";
@@ -9,10 +9,11 @@ import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import { api } from "../../services/api";
+import { isOnboarding } from "../../utils/onboarding";
 
 export default function Municipalities() {
   const { data, reload } = useOutletContext();
-  const { entities, gyms } = data;
+  const { entities, payments } = data;
   // null, {} for a new municipality, or the one being edited.
   const [editing, setEditing] = useState(null);
 
@@ -30,13 +31,13 @@ export default function Municipalities() {
 
   return (
     <div>
-      <PageHeader title="Municipalities" description="The cities on Vigor and the employees who manage their gyms.">
+      <PageHeader title="Municipalities" description="Contact details and employee accounts. Create a city's first manager, and they can add the rest of their team.">
         <Button onClick={() => setEditing({})}>New municipality</Button>
       </PageHeader>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {entities.map((entity) => {
-          const gymCount = gyms.filter((gym) => gym.entity_id === entity.entity_id).length;
+          const gymCount = entity.gyms.filter((gym) => gym.is_active).length;
           return (
             <Card key={entity.entity_id} className="min-w-0">
               <div className="flex items-start justify-between gap-3">
@@ -47,6 +48,9 @@ export default function Municipalities() {
                 <StatusBadge status={entity.current?.subscription_status ?? "No subscription"} />
                 {entity.current && <span>{entity.current.plan_name} plan</span>}
                 <span className="text-muted">{gymCount} active {gymCount === 1 ? "gym" : "gyms"}</span>
+                {isOnboarding(entity, payments) && (
+                  <Link to="/admin/onboarding" className="font-semibold text-primary underline-offset-4 hover:underline">Finish setup</Link>
+                )}
               </div>
               <div className="mt-3 text-sm text-muted">
                 {[entity.contact_email, entity.contact_phone, entity.address].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
