@@ -80,7 +80,7 @@ export default function Maintenance() {
     <div>
       <PageHeader title="Maintenance" description="Problems people reported at your gyms." />
       <MaintenanceTable
-        requests={data.requests} groupBy="gym_name" groupLabel="Gym"
+        requests={data.requests}
         renderAction={(request) => (request.request_status === "Cancelled" ? "—" : (
           <RowAction onClick={() => setSelected(request)}>Update</RowAction>
         ))}

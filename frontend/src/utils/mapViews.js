@@ -1,5 +1,6 @@
 import { latLng, latLngBounds } from "leaflet";
 import { distanceInMiles } from "./distance";
+import { homeCityGyms } from "./homeCity";
 
 const METERS_PER_MILE = 1609.344;
 // Gyms farther than this don't count as nearby.
@@ -21,11 +22,11 @@ function nearbyGyms(gyms, coords) {
     .map(({ gym }) => gym);
 }
 
-// Where the map opens: the chosen distance, or else the gyms near the person, or else every gym.
+// Where the map opens: the chosen distance, or else the gyms near the person, or else the gyms in New York City.
 export function startingBounds(gyms, coords, within) {
   if (coords && within) return latLng(point(coords)).toBounds(milesToMeters(within) * 2);
   const nearby = coords ? nearbyGyms(gyms, coords) : [];
-  return nearby.length > 0 ? boundsOfAll([coords, ...nearby]) : boundsOfAll(gyms);
+  return nearby.length > 0 ? boundsOfAll([coords, ...nearby]) : boundsOfAll(homeCityGyms(gyms));
 }
 
 // "Near me": the person and their three closest gyms, or about two miles around them if none are nearby.

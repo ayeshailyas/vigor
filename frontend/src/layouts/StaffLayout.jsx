@@ -13,5 +13,10 @@ const managerLinks = [...links, { to: "/staff/team", label: "Team", icon: Users 
 
 export default function StaffLayout() {
   const { user } = useAuth();
-  return <DashboardLayout title="Employee dashboard" links={user.is_manager ? managerLinks : links} load={loadStaffData} />;
+  return (
+    <DashboardLayout
+      title="Employee dashboard" links={user.is_manager ? managerLinks : links}
+      load={loadStaffData} lockedTo="/staff/subscription"
+    />
+  );
 }

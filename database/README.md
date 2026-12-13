@@ -18,6 +18,7 @@ MySQL schema, test data, queries, views, procedures for Vigor.
 | `views.sql`                                                                                   | 4 views                                                         |
 | `functions.sql`                                                                               | 2 functions, 2 procedures                                       |
 | `seed.sql`                                                                                    | Fictional development data (development only)                   |
+| `scripts/add_nyc_gyms.sql` | Adds the 10 New York City gyms to a database that has only the older seed data. Safe to run twice |
 | `queries.sql`                                                                                 | Reference SQL for the API                                       |
 | `normalization.md`, `api_database_mapping.md`, `hosting_setup.md`, `backup_recovery.md` | Design and operations notes                                     |
 | `.env.example`                                                                                | Placeholder settings for the backend                            |

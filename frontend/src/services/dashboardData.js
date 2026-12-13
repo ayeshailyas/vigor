@@ -28,12 +28,10 @@ function withEquipmentNames(requests, equipmentTypes) {
 }
 
 export async function loadAdminData() {
-  const [entityList, plans, paymentList, gyms, equipmentTypes, admins, planRequests] = await Promise.all([
+  const [entityList, plans, paymentList, admins, planRequests] = await Promise.all([
     api.get("/api/municipal-entities"),
     api.get("/api/subscription-plans"),
     api.get("/api/payments"),
-    api.get("/api/gyms"),
-    api.get("/api/equipment-types"),
     api.get("/api/admins"),
     // null when a database doesn't have the PlanRequests table yet (migration 005),
     // so the rest of the dashboard still works.
@@ -43,17 +41,17 @@ export async function loadAdminData() {
   const paths = entityList.flatMap(({ entity_id: id }) => [
     `/api/municipal-entities/${id}/subscriptions`,
     `/api/municipal-entities/${id}/staff`,
-    `/api/municipal-entities/${id}/maintenance-requests`,
+    `/api/municipal-entities/${id}/gyms`,
   ]);
   const results = await forEachItem(paths, (path) => api.get(path));
 
   const entities = entityList.map((entity, index) => {
-    const [subscriptions, staff, requests] = results.slice(index * 3, index * 3 + 3);
+    const [subscriptions, staff, gyms] = results.slice(index * 3, index * 3 + 3);
     return {
       ...entity,
       subscriptions,
       staff,
-      requests: requests.map((request) => ({ ...request, entity_name: entity.entity_name })),
+      gyms,
       current: currentSubscription(subscriptions),
     };
   });
@@ -75,35 +73,35 @@ export async function loadAdminData() {
     entities,
     planRequests,
     plans,
-    gyms,
     subscriptions,
     payments,
-    requests: withEquipmentNames(entities.flatMap((entity) => entity.requests), equipmentTypes),
   };
 }
 
 export async function loadStaffData(entityId) {
   const base = `/api/municipal-entities/${entityId}`;
-  const [entity, gymList, requests, staff, equipmentTypes] = await Promise.all([
+  const [entity, subscriptions, payments] = await Promise.all([
     api.get(base),
+    api.get(`${base}/subscriptions`),
+    api.get(`${base}/payments`),
+  ]);
+  const billing = { entity, subscriptions, payments, current: currentSubscription(subscriptions) };
+  // Without an active subscription, the dashboard only shows the subscription page.
+  // This is only on screen: the backend still accepts their requests.
+  if (billing.current?.subscription_status !== "Active") return { ...billing, locked: true };
+
+  const [gymList, requests, staff, equipmentTypes] = await Promise.all([
     api.get(`${base}/gyms`),
     api.get(`${base}/maintenance-requests`),
     api.get(`${base}/staff`),
     api.get("/api/equipment-types"),
   ]);
-  const [subscriptions, payments] = await Promise.all([
-    api.get(`${base}/subscriptions`),
-    api.get(`${base}/payments`),
-  ]);
   const inventories = await forEachItem(gymList, (gym) => api.get(`/api/gyms/${gym.gym_id}/inventory`));
 
   return {
-    entity,
+    ...billing,
     staff,
     equipmentTypes,
-    subscriptions,
-    payments,
-    current: currentSubscription(subscriptions),
     gyms: gymList.map((gym, index) => ({ ...gym, inventory: inventories[index] })),
     requests: withEquipmentNames(requests, equipmentTypes),
   };

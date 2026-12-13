@@ -17,7 +17,7 @@ Staff and admins only have Settings, because check-ins, reviews, and requests ar
 
 ## QR check-in
 
-1. A Vigor admin opens **Check-in codes** (`/admin/check-in-codes`), chooses **View code** on a gym, downloads the image, and has it posted at the gym. City staff don't manage codes.
+1. A Vigor admin opens **Gyms** (`/admin/gyms`), chooses **View code** on a gym, downloads the image, and has it posted at the gym. City staff don't manage codes.
 2. The code holds a link with the gym's ID: `https://<site>/gyms/{gym_id}/check-in`. A phone's own camera opens it, so there's no app or scanner to load.
 3. A visitor who isn't logged in logs in or registers, then returns to the same page.
 4. They tap **Check in**, which calls `POST /api/gyms/{gym_id}/checkins`.
