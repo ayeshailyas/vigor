@@ -5,6 +5,7 @@ export default function Input({
   error,
   className = "",
   id,
+  "aria-describedby": describedBy,
   ...props
 }) {
   const generatedId = useId();
@@ -24,7 +25,7 @@ export default function Input({
           error ? "border-danger" : "border-border"
         } ${className}`}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${inputId}-error` : undefined}
+        aria-describedby={[error && `${inputId}-error`, describedBy].filter(Boolean).join(" ") || undefined}
         {...props}
       />
 

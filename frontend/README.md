@@ -13,7 +13,7 @@ Open http://localhost:5173. Stop the server with `Ctrl + C`. Other commands: `np
 
 ### Connecting to the API
 
-The app calls the backend API at `http://localhost:8000` by default. To use a different address, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL`. Without the API, Explore Gyms and the admin and employee dashboards don't work. The other pages fall back to sample data.
+The app calls the backend API, which the dev server forwards to `http://127.0.0.1:8000` by default. To use a different address, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL`. In production, the address is in `vercel.json`. Without the API, login, registration, Explore Gyms, For Cities, and the admin and employee dashboards don't work. The other pages fall back to sample data.
 
 ## Trying it out
 
@@ -24,11 +24,11 @@ These accounts come from `database/scripts/seed.sql` and all use the password `V
 | `avery.quinn@vigor.example`       | Admin                   | `/admin` |
 | `priya.shah@rivermark.example`    | Employee (Rivermark)    | `/staff` |
 | `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow) | `/staff` |
-| `maya.chen@example.com`           | Member                  | `/gyms`  |
+| `maya.chen@example.com`           | Member                  | The page they came from, or `/gyms` |
 
-Two demo members work without the backend and accept any password: `member1@example.com` and `member2@example.com`.
+You can also create a member account at `/register`. See [docs/authentication.md](docs/authentication.md) for how auth works.
 
-**Live vs. sample data:** Explore Gyms, the For Cities page, gym details and equipment, equipment reports from real member accounts, and both dashboards use the API. Landing page gyms, reviews, and registration use sample data in `frontend/src/data/`, and new reviews disappear on refresh.
+**Live vs. sample data:** login and registration, Explore Gyms, the For Cities page, gym details and equipment, equipment reports from members, and both dashboards use the API. Landing page gyms and reviews use sample data in `frontend/src/data/`, and new reviews disappear on refresh.
 
 ## Notes
 

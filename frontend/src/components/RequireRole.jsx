@@ -1,11 +1,15 @@
-import { Navigate, useLocation } from "react-router-dom";
-import { dashboardPath, useAuth } from "../context/auth";
+import { Navigate, Outlet } from "react-router-dom";
+import { useAuth } from "../context/auth";
+import { landingPage } from "../utils/authRedirect";
+import LoadingSpinner from "./LoadingSpinner";
 
-export default function RequireRole({ role, children }) {
-  const { user } = useAuth();
-  const { pathname } = useLocation();
+// Shows the nested routes only to one role. This controls what the app displays;
+// the backend checks the role again on every protected request.
+export default function RequireRole({ role }) {
+  const { user, status, loggedOut } = useAuth();
 
-  if (!user) return <Navigate to="/login" state={{ from: pathname }} replace />;
-  if (user.role !== role) return <Navigate to={dashboardPath(user) ?? "/"} replace />;
-  return children;
+  if (status === "loading") return <LoadingSpinner />;
+  if (!user) return <Navigate to={loggedOut ? "/" : "/login"} replace />;
+  if (user.role !== role) return <Navigate to={landingPage(user)} replace />;
+  return <Outlet />;
 }

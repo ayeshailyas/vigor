@@ -14,7 +14,7 @@ if not JWT_SECRET:
     raise RuntimeError("JWT_SECRET is not set in environment variables")
 
 JWT_ALGORITHM = "HS256"
-JWT_EXPIRATION_HOURS = 24
+JWT_EXPIRATION_MINUTES = 15  # sessions.py keeps users logged in beyond this
 BCRYPT_SALT_ROUNDS = int(os.getenv("BCRYPT_SALT_ROUNDS", 10))
 
 bearer_scheme = HTTPBearer()
@@ -38,7 +38,7 @@ def create_access_token(user_id: int, role: str, entity_id: Optional[int]) -> st
         "user_id": user_id,
         "role": role,
         "entity_id": entity_id,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRATION_MINUTES),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 

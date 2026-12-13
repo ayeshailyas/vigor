@@ -1,11 +1,21 @@
 import os
 import math
+import re
 from datetime import date, datetime, timezone
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
 from auth import create_access_token, hash_password, require_roles, verify_password
 from db import get_connection
+from sessions import (
+    REFRESH_COOKIE,
+    clear_refresh_cookie,
+    create_session,
+    refresh_session,
+    revoke_session,
+    revoke_user_sessions,
+    set_refresh_cookie,
+)
 
 app = FastAPI(title="Vigor API")
 
@@ -54,6 +64,46 @@ def assert_entity_access(current_user: dict, entity_id: int):
             detail="You do not have access to this municipality",
         )
 
+def require_trusted_origin(request: Request):
+    # For endpoints that act on the refresh cookie, which browsers send by themselves.
+    origin = request.headers.get("origin")
+    if origin and origin not in cors_origins:
+        raise HTTPException(status_code=400, detail="Request origin is not allowed")
+
+# Keep these rules in sync with frontend/src/utils/validation.js
+EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}")
+MIN_PASSWORD_LENGTH = 5
+MAX_PASSWORD_BYTES = 72  # bcrypt limit
+SPECIAL_CHARACTERS = "!@#$%^&*?._-+"
+
+def validate_email(email: str):
+    if len(email) > 255 or not EMAIL_PATTERN.fullmatch(email):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid email address, such as name@example.com",
+        )
+
+def validate_password(password: str):
+    missing = []
+    if len(password) < MIN_PASSWORD_LENGTH:
+        missing.append(f"at least {MIN_PASSWORD_LENGTH} characters")
+    if not re.search(r"[A-Za-z]", password):
+        missing.append("a letter")
+    if not re.search(r"[0-9]", password):
+        missing.append("a number")
+    if not any(char in SPECIAL_CHARACTERS for char in password):
+        missing.append(f"a special character ({' '.join(SPECIAL_CHARACTERS)})")
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password needs {', '.join(missing)}",
+        )
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password is too long. Use {MAX_PASSWORD_BYTES} characters or fewer",
+        )
+
 #~~~~~~~~#
 # HEALTH #
 #~~~~~~~~#
@@ -67,7 +117,7 @@ def health_check():
 #~~~~~~~~~~~~~~~~#
 
 @app.post("/api/auth/register", status_code=201)
-def register(body: dict):
+def register(body: dict, request: Request, response: Response):
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
     first_name = (body.get("first_name") or "").strip()
@@ -78,6 +128,9 @@ def register(body: dict):
             status_code=400,
             detail="email, password, first_name, and last_name are required",
         )
+
+    validate_email(email)
+    validate_password(password)
 
     password_hash = hash_password(password)
 
@@ -93,8 +146,6 @@ def register(body: dict):
             """,
             (email, password_hash, first_name, last_name),
         )
-        conn.commit()
-
         new_user_id = cursor.lastrowid
         cursor.execute(
             """
@@ -105,6 +156,10 @@ def register(body: dict):
             (new_user_id,),
         )
         user = cursor.fetchone()
+        refresh_token = create_session(cursor, new_user_id)
+        conn.commit()
+
+        set_refresh_cookie(request, response, refresh_token)
         token = create_access_token(user["user_id"], user["role"], user["entity_id"])
         return {"token": token, "user": user}
     except Error as e:
@@ -118,7 +173,7 @@ def register(body: dict):
             conn.close()
 
 @app.post("/api/auth/login")
-def login(body: dict):
+def login(body: dict, request: Request, response: Response):
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
 
@@ -146,10 +201,19 @@ def login(body: dict):
         if not user["is_active"]:
             raise HTTPException(status_code=403, detail="Account is deactivated")
 
+        old_token = request.cookies.get(REFRESH_COOKIE)
+        if old_token:
+            revoke_session(cursor, old_token)
+        refresh_token = create_session(cursor, user["user_id"])
+        conn.commit()
+
+        set_refresh_cookie(request, response, refresh_token)
         user.pop("password_hash")
         token = create_access_token(user["user_id"], user["role"], user["entity_id"])
         return {"token": token, "user": user}
     except Error as e:
+        if conn:
+            conn.rollback()
         handle_db_error(e)
     finally:
         if cursor:
@@ -157,9 +221,75 @@ def login(body: dict):
         if conn:
             conn.close()
 
-@app.post("/api/auth/logout", status_code=204)
-def logout(current_user: dict = Depends(require_roles("Member", "Staff", "Admin"))):
-    return Response(status_code=204)
+@app.post("/api/auth/refresh", dependencies=[Depends(require_trusted_origin)])
+def refresh(request: Request, response: Response):
+    refresh_token = request.cookies.get(REFRESH_COOKIE)
+    if not refresh_token:
+        raise HTTPException(status_code=401, detail="Session has ended")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        session = refresh_session(cursor, refresh_token)
+        conn.commit()
+        if not session:
+            raise HTTPException(status_code=401, detail="Session has ended")
+
+        user_id, new_refresh_token = session
+        cursor.execute(
+            """
+            SELECT user_id, entity_id, email, first_name, last_name, role, is_active
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        user = cursor.fetchone()
+        if not user or not user["is_active"]:
+            raise HTTPException(status_code=403, detail="Account is deactivated")
+
+        set_refresh_cookie(request, response, new_refresh_token)
+        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        return {"token": token, "user": user}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+# Uses the refresh cookie, so it works even after the access token has expired.
+@app.post(
+    "/api/auth/logout", status_code=204, dependencies=[Depends(require_trusted_origin)]
+)
+def logout(request: Request):
+    refresh_token = request.cookies.get(REFRESH_COOKIE)
+    if refresh_token:
+        conn = None
+        cursor = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            revoke_session(cursor, refresh_token)
+            conn.commit()
+        except Error as e:
+            if conn:
+                conn.rollback()
+            handle_db_error(e)
+        finally:
+            if cursor:
+                cursor.close()
+            if conn:
+                conn.close()
+
+    response = Response(status_code=204)
+    clear_refresh_cookie(response)
+    return response
 
 #~~~~~~~#
 # USERS #
@@ -210,6 +340,8 @@ def update_my_profile(
             detail="first_name, last_name, and email are required",
         )
 
+    validate_email(email)
+
     conn = None
     cursor = None
     try:
@@ -251,6 +383,7 @@ def update_my_profile(
 @app.put("/api/users/me/password", status_code=204)
 def change_my_password(
     body: dict,
+    request: Request,
     current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
 ):
     current_password = body.get("current_password") or ""
@@ -261,6 +394,8 @@ def change_my_password(
             status_code=400,
             detail="current_password and new_password are required",
         )
+
+    validate_password(new_password)
 
     conn = None
     cursor = None
@@ -291,8 +426,14 @@ def change_my_password(
             """,
             (new_hash, current_user["user_id"]),
         )
+        # Log out every device, then start a new session for this one.
+        revoke_user_sessions(cursor, current_user["user_id"])
+        refresh_token = create_session(cursor, current_user["user_id"])
         conn.commit()
-        return Response(status_code=204)
+
+        response = Response(status_code=204)
+        set_refresh_cookie(request, response, refresh_token)
+        return response
     except Error as e:
         if conn:
             conn.rollback()
@@ -327,6 +468,7 @@ def deactivate_my_account(
             """,
             (current_user["user_id"],),
         )
+        revoke_user_sessions(cursor, current_user["user_id"])
         conn.commit()
         return Response(status_code=204)
     except Error as e:
@@ -366,6 +508,7 @@ def deactivate_user(
             """,
             (user_id,),
         )
+        revoke_user_sessions(cursor, user_id)
         conn.commit()
         return Response(status_code=204)
     except Error as e:
@@ -604,6 +747,9 @@ def create_entity_staff(
             status_code=400,
             detail="email, password, first_name, and last_name are required",
         )
+
+    validate_email(email)
+    validate_password(password)
 
     password_hash = hash_password(password)
 

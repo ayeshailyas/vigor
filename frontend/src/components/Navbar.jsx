@@ -1,8 +1,11 @@
-import { NavLink, Link } from "react-router-dom";
+import { NavLink, Link, useLocation } from "react-router-dom";
 import { dashboardPath, useAuth } from "../context/auth";
+import { loginState } from "../utils/authRedirect";
+import LogoutButton from "./LogoutButton";
 
 export default function Navbar() {
-  const { user, logout } = useAuth();
+  const { user, status } = useAuth();
+  const location = useLocation();
   const dashboard = dashboardPath(user);
 
   const linkStyle = ({ isActive }) =>
@@ -46,17 +49,12 @@ export default function Navbar() {
                   </Link>
                 )}
               </span>
-              <button
-                type="button"
-                onClick={logout}
-                className="border border-primary text-primary hover:bg-green-50 px-4 py-2 rounded-lg text-sm"
-              >
-                Log out
-              </button>
+              <LogoutButton className="border-primary text-primary hover:bg-green-50" />
             </div>
-          ) : (
+          ) : status !== "loading" && (
             <Link
               to="/login"
+              state={loginState(location)}
               className="bg-primary hover:bg-primary-hover text-white px-5 py-2 rounded-lg"
             >
               Login

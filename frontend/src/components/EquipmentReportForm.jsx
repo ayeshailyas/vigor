@@ -4,14 +4,15 @@ import Button from "./Button";
 import Card from "./Card";
 import { useAuth } from "../context/auth";
 import { api } from "../services/api";
+import { loginState } from "../utils/authRedirect";
 
 export default function EquipmentReportForm({ gym, equipment, isLive, onReport }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const { user } = useAuth();
-  const { pathname } = useLocation();
-  // Real reports need a real gym and a member account in the database.
-  const canSend = isLive && user?.role === "Member" && !user.isDemo;
+  const location = useLocation();
+  // Real reports need a real gym and a member account.
+  const canSend = isLive && user?.role === "Member";
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -62,7 +63,7 @@ export default function EquipmentReportForm({ gym, equipment, isLive, onReport }
                 This is a demo report and won't be sent.{" "}
                 {isLive && (
                   <>
-                    <Link to="/login" state={{ from: pathname }} className="font-semibold text-primary underline">
+                    <Link to="/login" state={loginState(location)} className="font-semibold text-primary underline">
                       Log in with a member account
                     </Link>{" "}
                     to report it to the city.

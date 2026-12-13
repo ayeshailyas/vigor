@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import Button from "../../components/Button";
 import Card from "../../components/Card";
+import ErrorMessage from "../../components/ErrorMessage";
 import Input from "../../components/Input";
-import { dashboardPath, useAuth } from "../../context/auth";
-import { mockUsers } from "../../data/mockUsers";
-
-const demoMembers = mockUsers;
+import { useAuth } from "../../context/auth";
+import { validateEmail } from "../../utils/validation";
 
 // Accounts from database/scripts/seed.sql. Only offered while developing, so
 // the deployed site never shows them.
@@ -20,87 +19,87 @@ const seedAccounts = import.meta.env.DEV ? {
   ],
 } : null;
 
-// Go back to the page that asked for a login, unless it's another role's dashboard.
-function nextPage(user, from) {
-  const home = dashboardPath(user);
-  const isDashboard = /^\/(admin|staff)(\/|$)/.test(from ?? "");
-  if (from && (!isDashboard || (home && from.startsWith(home)))) return from;
-  return home ?? "/gyms";
+function loginError(error) {
+  if (error.status === 401) return "That email and password don't match an account. Check both and try again.";
+  if (error.status === 403) return "This account has been deactivated. Contact Vigor support for help.";
+  return error.message;
 }
 
+// GuestOnly redirects once login() succeeds.
 export default function Login() {
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
-  const navigate = useNavigate();
   const { state } = useLocation();
 
+  function clearError(event) {
+    const { name } = event.target;
+    setErrors((current) => ({ ...current, [name]: "", form: "" }));
+  }
+
   async function signIn(email, password) {
-    setBusy(true);
-    setNotice("");
+    setErrors({});
+    setSubmitting(true);
     try {
-      const user = await login(email, password);
-      navigate(nextPage(user, state?.from), { replace: true });
+      await login({ email, password });
     } catch (error) {
-      setNotice(error.status ? error.message : "Couldn't reach the server. Check that the backend is running.");
-      setBusy(false);
+      setErrors({ form: loginError(error) });
+      setSubmitting(false);
     }
   }
 
   function handleSubmit(event) {
     event.preventDefault();
     const { email, password } = event.currentTarget.elements;
-    signIn(email.value, password.value);
+    const found = {
+      email: validateEmail(email.value),
+      password: password.value ? "" : "Enter your password.",
+    };
+    setErrors(found);
+    if (found.email || found.password) {
+      (found.email ? email : password).focus();
+      return;
+    }
+
+    signIn(email.value.trim(), password.value);
   }
 
   return (
-    <section className="mx-auto grid max-w-4xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:py-16">
+    <section className={`mx-auto grid gap-6 px-4 py-10 sm:px-6 lg:py-16 ${seedAccounts ? "max-w-4xl lg:grid-cols-2" : "max-w-xl"}`}>
       <Card className="sm:p-8">
         <h1 className="text-3xl font-bold text-primary">Log in to Vigor</h1>
         <p className="mt-2 text-sm text-muted">Members, city employees, and admins all log in here.</p>
-        <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
-          <Input label="Email" name="email" type="email" autoComplete="username" required />
-          <Input label="Password" name="password" type="password" autoComplete="current-password" required />
-          <Button type="submit" disabled={busy}>{busy ? "Logging in…" : "Log in"}</Button>
-          {notice && <p role="alert" className="text-sm text-danger">{notice}</p>}
+        <form className="mt-6 grid gap-4" onSubmit={handleSubmit} onChange={clearError} noValidate>
+          <Input label="Email" name="email" type="email" autoComplete="username" required error={errors.email} />
+          <Input label="Password" name="password" type="password" autoComplete="current-password" required error={errors.password} />
+          {errors.form && <ErrorMessage message={errors.form} />}
+          <Button type="submit" disabled={submitting}>{submitting ? "Logging in…" : "Log in"}</Button>
         </form>
-        <div className="mt-6 border-t border-border pt-5">
-          <Link to="/register" className="text-sm font-semibold text-primary underline hover:text-primary-hover">
-            First time using Vigor?
-          </Link>
-        </div>
+        <p className="mt-6 border-t border-border pt-5 text-sm text-muted">
+          First time using Vigor?{" "}
+          <Link to="/register" state={state} className="font-semibold text-primary underline">Create an account</Link>
+        </p>
       </Card>
 
-      <div className="grid content-start gap-6">
-        {seedAccounts && (
-          <Card>
-            <h2 className="text-xl font-bold text-primary">Test accounts</h2>
-            <p className="mt-2 text-sm text-muted">From the seed data. Only shown while developing, and needs the backend running.</p>
-            <ul className="mt-4 grid gap-2">
-              {seedAccounts.users.map(({ label, email }) => (
-                <li key={email}>
-                  <button
-                    type="button" disabled={busy} onClick={() => signIn(email, seedAccounts.password)}
-                    className="w-full rounded-lg border border-border px-4 py-2.5 text-left hover:bg-green-50 disabled:opacity-50"
-                  >
-                    <span className="block font-medium text-primary">{label}</span>
-                    <span className="block text-xs text-muted">{email}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        <Card>
-          <h2 className="text-xl font-bold text-primary">Demo members</h2>
-          <p className="mt-2 text-sm text-muted">Any password works.</p>
-          <ul className="mt-3 grid gap-1 text-sm text-muted">
-            {demoMembers.map((user) => (
-              <li key={user.user_id}>{user.email}</li>
+      {seedAccounts && (
+        <Card className="self-start">
+          <h2 className="text-xl font-bold text-primary">Test accounts</h2>
+          <p className="mt-2 text-sm text-muted">From the seed data. Only shown while developing, and needs the backend running.</p>
+          <ul className="mt-4 grid gap-2">
+            {seedAccounts.users.map(({ label, email }) => (
+              <li key={email}>
+                <button
+                  type="button" disabled={submitting} onClick={() => signIn(email, seedAccounts.password)}
+                  className="w-full rounded-lg border border-border px-4 py-2.5 text-left hover:bg-green-50 disabled:opacity-50"
+                >
+                  <span className="block font-medium text-primary">{label}</span>
+                  <span className="block text-xs text-muted">{email}</span>
+                </button>
+              </li>
             ))}
           </ul>
         </Card>
-      </div>
+      )}
     </section>
   );
 }

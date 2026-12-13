@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import PublicLayout from "./layouts/PublicLayout";
 import AdminLayout from "./layouts/AdminLayout";
 import StaffLayout from "./layouts/StaffLayout";
+import GuestOnly from "./components/GuestOnly";
 import RequireRole from "./components/RequireRole";
 
 import Home from "./pages/public/Home";
@@ -82,27 +83,34 @@ function App() {
               <Route path="/for-cities" element={<ForCities />} />
               {/* Old links to the removed pricing page */}
               <Route path="/pricing" element={<Navigate to="/for-cities" replace />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
+              {/* Signed-out visitors only */}
+              <Route element={<GuestOnly />}>
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+              </Route>
             </Route>
 
-            {/* Admin dashboard */}
-            <Route path="/admin" element={<RequireRole role="Admin"><AdminLayout /></RequireRole>}>
-              <Route index element={<Dashboard />} />
-              <Route path="requests" element={<PlanRequests />} />
-              <Route path="subscriptions" element={<Subscriptions />} />
-              <Route path="payments" element={<Payments />} />
-              <Route path="plans" element={<Plans />} />
-              <Route path="municipalities" element={<Municipalities />} />
-              <Route path="maintenance" element={<AdminMaintenance />} />
+            {/* Admin dashboard, admins only */}
+            <Route element={<RequireRole role="Admin" />}>
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="requests" element={<PlanRequests />} />
+                <Route path="subscriptions" element={<Subscriptions />} />
+                <Route path="payments" element={<Payments />} />
+                <Route path="plans" element={<Plans />} />
+                <Route path="municipalities" element={<Municipalities />} />
+                <Route path="maintenance" element={<AdminMaintenance />} />
+              </Route>
             </Route>
 
-            {/* Employee dashboard */}
-            <Route path="/staff" element={<RequireRole role="Staff"><StaffLayout /></RequireRole>}>
-              <Route index element={<StaffOverview />} />
-              <Route path="maintenance" element={<StaffMaintenance />} />
-              <Route path="gyms" element={<StaffGyms />} />
-              <Route path="subscription" element={<StaffSubscription />} />
+            {/* Employee dashboard, staff only */}
+            <Route element={<RequireRole role="Staff" />}>
+              <Route path="/staff" element={<StaffLayout />}>
+                <Route index element={<StaffOverview />} />
+                <Route path="maintenance" element={<StaffMaintenance />} />
+                <Route path="gyms" element={<StaffGyms />} />
+                <Route path="subscription" element={<StaffSubscription />} />
+              </Route>
             </Route>
 
             {/* Fallback */}

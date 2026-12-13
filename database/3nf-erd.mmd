@@ -16,6 +16,7 @@ erDiagram
   MaintenanceRequests ||--o{ MaintenanceUpdates : "status history"
   Users ||--o{ MaintenanceUpdates : "changes status"
   Users ||--o{ Checkins : records
+  Users ||--o{ UserSessions : "logs in with"
   OutdoorGyms ||--o{ Checkins : receives
 
   MunicipalEntities {
@@ -48,6 +49,16 @@ erDiagram
     BOOLEAN is_active
     TIMESTAMP created_at
     TIMESTAMP updated_at
+  }
+  UserSessions {
+    INT session_id PK
+    INT user_id FK
+    CHAR(64) token_hash UK
+    CHAR(64) previous_token_hash
+    TIMESTAMP created_at
+    TIMESTAMP rotated_at
+    TIMESTAMP expires_at
+    TIMESTAMP revoked_at
   }
   OutdoorGyms {
     INT gym_id PK
