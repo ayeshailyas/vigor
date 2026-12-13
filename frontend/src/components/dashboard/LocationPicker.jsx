@@ -2,9 +2,10 @@ import { useEffect } from "react";
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { gymIcon } from "../../utils/gymIcon";
+import { HOME_CITY } from "../../utils/homeCity";
 
-// Centre of the United States, for a city with nothing on the map yet.
-const FALLBACK = { center: [39.8, -98.6], zoom: 3 };
+// For a city with nothing on the map yet.
+const FALLBACK = { center: [HOME_CITY.latitude, HOME_CITY.longitude], zoom: 10 };
 
 function MapEvents({ position, onPick }) {
   const map = useMap();

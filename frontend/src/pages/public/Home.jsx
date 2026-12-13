@@ -1,18 +1,18 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Dumbbell, MapPin, Search, Star, Wrench } from "lucide-react";
 import heroImage from "../../assets/hero-outdoor-gym.jpg";
-import { mockEquipmentTypes } from "../../data/mockEquipmentTypes";
-import { mockGyms } from "../../data/mockGyms";
-import { mockInventory } from "../../data/mockInventory";
-import { mockReviews } from "../../data/mockReviews";
+import ErrorMessage from "../../components/ErrorMessage";
+import LoadingSpinner from "../../components/LoadingSpinner";
 import LocationInfo from "../../components/LocationInfo";
 import LocationPrompt from "../../components/LocationPrompt";
 import LocationStatus from "../../components/LocationStatus";
 import { useAuth } from "../../context/auth";
+import { api } from "../../services/api";
 import { loginState } from "../../utils/authRedirect";
 import { useUserLocation } from "../../context/location";
-import { formatDistance, sortByDistance } from "../../utils/distance";
+import { formatDistance, hasCoordinates, sortByDistance } from "../../utils/distance";
+import { homeCityGyms } from "../../utils/homeCity";
 
 const steps = [
   {
@@ -32,11 +32,14 @@ const steps = [
   },
 ];
 
-function averageRating(gymId) {
-  const gymReviews = mockReviews.filter((review) => review.gym_id === gymId);
-  if (gymReviews.length === 0) return null;
-  const total = gymReviews.reduce((sum, review) => sum + review.rating, 0);
-  return { average: total / gymReviews.length, count: gymReviews.length };
+const FEATURED_COUNT = 3;
+
+// The closest gyms when we know where someone is, otherwise the most reviewed in New York City.
+function pickFeatured(gyms, coords) {
+  const sorted = coords
+    ? sortByDistance(gyms.filter(hasCoordinates), coords)
+    : [...homeCityGyms(gyms)].sort((a, b) => b.total_reviews - a.total_reviews || b.average_rating - a.average_rating);
+  return sorted.slice(0, FEATURED_COUNT);
 }
 
 export default function Home() {
@@ -45,7 +48,33 @@ export default function Home() {
   const { coords } = useUserLocation();
   const { user } = useAuth();
   const location = useLocation();
-  const featuredGyms = coords ? sortByDistance(mockGyms, coords) : mockGyms;
+  const [gyms, setGyms] = useState(null);
+  const [gymsFailed, setGymsFailed] = useState(false);
+  const [equipmentTypes, setEquipmentTypes] = useState(null);
+  // How many equipment types each featured gym has, by gym ID.
+  const [equipmentCounts, setEquipmentCounts] = useState({});
+  const featuredGyms = useMemo(() => pickFeatured(gyms ?? [], coords), [gyms, coords]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get("/api/gyms", { signal }).then(setGyms, () => {
+      if (!signal.aborted) setGymsFailed(true);
+    });
+    // Only used for a number, so the page is fine without it.
+    api.get("/api/equipment-types", { signal })
+      .then((types) => setEquipmentTypes(types.filter((type) => type.is_active)), () => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    for (const { gym_id: id } of featuredGyms) {
+      api.get(`/api/gyms/${id}/inventory`, { signal: controller.signal })
+        .then((items) => setEquipmentCounts((current) => ({ ...current, [id]: items.length })), () => {});
+    }
+    return () => controller.abort();
+  }, [featuredGyms]);
 
   function handleSearch(event) {
     event.preventDefault();
@@ -54,8 +83,8 @@ export default function Home() {
   }
 
   const stats = [
-    { value: mockGyms.length, label: "outdoor gyms" },
-    { value: mockEquipmentTypes.length, label: "equipment types" },
+    { value: gyms?.length ?? "—", label: "outdoor gyms" },
+    { value: equipmentTypes?.length ?? "—", label: "equipment types" },
     { value: "$0", label: "to work out" },
   ];
 
@@ -161,15 +190,18 @@ export default function Home() {
             </Link>
           </div>
 
+          {gymsFailed && <div className="mt-10"><ErrorMessage message="Couldn't load gyms right now. Refresh the page to try again." /></div>}
+          {!gyms && !gymsFailed && <LoadingSpinner />}
+          {gyms && featuredGyms.length === 0 && <p className="mt-10 text-muted">No gyms to show yet.</p>}
           <div className="mt-10 grid gap-6 md:grid-cols-3">
             {featuredGyms.map((gym) => {
-              const rating = averageRating(gym.gym_id);
-              const equipmentCount = mockInventory.filter((item) => item.gym_id === gym.gym_id).length;
+              const equipmentCount = equipmentCounts[gym.gym_id];
 
               return (
                 <Link
                   key={gym.gym_id}
                   to={`/gyms/${gym.gym_id}`}
+                  state={{ gym }}
                   className="group flex flex-col rounded-xl border border-border bg-background p-6 transition hover:-translate-y-1 hover:border-secondary hover:shadow-lg hover:shadow-primary/5"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -187,19 +219,21 @@ export default function Home() {
                   <div className="mt-6 flex items-center justify-between text-sm">
                     <span className="flex items-center gap-1">
                       <Star className="h-4 w-4 fill-warning text-warning" aria-hidden="true" />
-                      {rating ? (
+                      {gym.total_reviews > 0 ? (
                         <>
-                          <strong>{rating.average.toFixed(1)}</strong>
-                          <span className="text-muted">({rating.count})</span>
+                          <strong>{Number(gym.average_rating).toFixed(1)}</strong>
+                          <span className="text-muted">({gym.total_reviews})</span>
                         </>
                       ) : (
                         <span className="text-muted">No reviews yet</span>
                       )}
                     </span>
-                    <span className="flex items-center gap-1 text-muted">
-                      <Dumbbell className="h-4 w-4" aria-hidden="true" />
-                      {equipmentCount} equipment {equipmentCount === 1 ? "type" : "types"}
-                    </span>
+                    {equipmentCount !== undefined && (
+                      <span className="flex items-center gap-1 text-muted">
+                        <Dumbbell className="h-4 w-4" aria-hidden="true" />
+                        {equipmentCount} equipment {equipmentCount === 1 ? "type" : "types"}
+                      </span>
+                    )}
                   </div>
                 </Link>
               );

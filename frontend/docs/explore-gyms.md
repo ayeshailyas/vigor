@@ -40,7 +40,7 @@ The map belongs to the person once they've moved it. Equipment, rating, name, an
 
 | Action | Where it goes |
 |---|---|
-| Opening the page | The chosen distance, or else results within 25 miles, or else every result |
+| Opening the page | The chosen distance, or else results within 25 miles, or else results in New York City, or else every result |
 | Choosing a distance | Fits its circle. Removing the distance stays put |
 | Location turns on | Same as opening, unless the person has moved the map. Turning it off stays put |
 | Near me | The person and their three closest results |
