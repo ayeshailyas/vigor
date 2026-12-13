@@ -58,9 +58,9 @@ export function onboardingSteps(entity, payments) {
     {
       label: "Add the first gym",
       done: gyms.length > 0,
-      note: gyms.length === 0 && "You or the city's employees can do this.",
-      action: "gym",
-      actionLabel: "Add gym",
+      note: gyms.length === 0 && "The city's employees do this from their dashboard.",
+      // No action: cities manage their own gyms.
+      waiting: true,
     },
   ];
 }

@@ -14,7 +14,7 @@ const seedAccounts = import.meta.env.DEV ? {
   users: [
     { label: "Admin", email: "avery.quinn@vigor.example" },
     { label: "City manager, Rivermark", email: "priya.shah@rivermark.example" },
-    { label: "Employee, Cedar Hollow (no subscription)", email: "luis.ortega@cedarhollow.example" },
+    { label: "Employee, Cedar Hollow (inactive subscription)", email: "luis.ortega@cedarhollow.example" },
     { label: "Member", email: "maya.chen@example.com" },
   ],
 } : null;

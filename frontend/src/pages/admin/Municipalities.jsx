@@ -13,11 +13,57 @@ import { api } from "../../services/api";
 import { isOnboarding } from "../../utils/onboarding";
 import { municipalitySheets } from "../../utils/reports";
 
+function MunicipalityCard({ entity, payments, onEdit, reload }) {
+  const gymCount = entity.gyms.filter((gym) => gym.is_active).length;
+  return (
+    <Card className="min-w-0">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="text-lg font-bold text-primary">{entity.entity_name}</h3>
+        <RowAction onClick={onEdit}>Edit</RowAction>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+        <StatusBadge status={entity.current?.subscription_status ?? "Inactive"} />
+        {entity.current && <span>{entity.current.plan_name} plan</span>}
+        <span className="text-muted">{gymCount} active {gymCount === 1 ? "gym" : "gyms"}</span>
+        {isOnboarding(entity, payments) && (
+          <Link to="/admin/onboarding" className="font-semibold text-primary underline-offset-4 hover:underline">Finish setup</Link>
+        )}
+      </div>
+      <div className="mt-3 text-sm text-muted">
+        {[entity.contact_email, entity.contact_phone, entity.address].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
+      </div>
+
+      <div className="mt-4 border-t border-border pt-4">
+        <AccountManager
+          title="Employees" noun="employee" accounts={entity.staff} canHaveManagers
+          path={`/api/municipal-entities/${entity.entity_id}/staff`} reload={reload}
+        />
+      </div>
+    </Card>
+  );
+}
+
 export default function Municipalities() {
   const { data, reload } = useOutletContext();
   const { entities, payments } = data;
   // null, {} for a new municipality, or the one being edited.
   const [editing, setEditing] = useState(null);
+
+  const isActive = (entity) => entity.current?.subscription_status === "Active";
+  const sections = [
+    {
+      title: "Active",
+      description: "Their subscription is active, so employees can use their dashboard.",
+      empty: "No municipality has an active subscription.",
+      items: entities.filter(isActive),
+    },
+    {
+      title: "Inactive",
+      description: "Their subscription is pending, suspended, ended, or was never started. Employees can't use their dashboard.",
+      empty: "Every municipality has an active subscription.",
+      items: entities.filter((entity) => !isActive(entity)),
+    },
+  ];
 
   async function saveEntity({ entity_name, contact_email, contact_phone, address }) {
     const body = {
@@ -40,36 +86,23 @@ export default function Municipalities() {
         </div>
       </PageHeader>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {entities.map((entity) => {
-          const gymCount = entity.gyms.filter((gym) => gym.is_active).length;
-          return (
-            <Card key={entity.entity_id} className="min-w-0">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-xl font-bold text-primary">{entity.entity_name}</h2>
-                <RowAction onClick={() => setEditing(entity)}>Edit</RowAction>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-                <StatusBadge status={entity.current?.subscription_status ?? "No subscription"} />
-                {entity.current && <span>{entity.current.plan_name} plan</span>}
-                <span className="text-muted">{gymCount} active {gymCount === 1 ? "gym" : "gyms"}</span>
-                {isOnboarding(entity, payments) && (
-                  <Link to="/admin/onboarding" className="font-semibold text-primary underline-offset-4 hover:underline">Finish setup</Link>
-                )}
-              </div>
-              <div className="mt-3 text-sm text-muted">
-                {[entity.contact_email, entity.contact_phone, entity.address].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
-              </div>
-
-              <div className="mt-4 border-t border-border pt-4">
-                <AccountManager
-                  title="Employees" noun="employee" accounts={entity.staff} canHaveManagers
-                  path={`/api/municipal-entities/${entity.entity_id}/staff`} reload={reload}
+      <div className="space-y-10">
+        {sections.map(({ title, description, empty, items }) => (
+          <section key={title}>
+            <h2 className="text-xl font-bold text-primary">
+              {title}<span className="ml-2 text-base font-medium text-muted">{items.length}</span>
+            </h2>
+            <p className="mb-4 mt-1 text-sm text-muted">{items.length > 0 ? description : empty}</p>
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {items.map((entity) => (
+                <MunicipalityCard
+                  key={entity.entity_id} entity={entity} payments={payments}
+                  onEdit={() => setEditing(entity)} reload={reload}
                 />
-              </div>
-            </Card>
-          );
-        })}
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
 
       {editing && (

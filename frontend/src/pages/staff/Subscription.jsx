@@ -11,7 +11,7 @@ const lockedReasons = {
   Pending: "Your subscription hasn't started yet. Your dashboard opens once the first payment is received.",
   Suspended: "Your subscription is suspended, so the rest of your dashboard is closed. Pay anything outstanding, then contact Vigor to resume it.",
 };
-const noSubscription = "Your municipality doesn't have a subscription, so the rest of your dashboard is closed. Contact Vigor to start one.";
+const noSubscription = "Your municipality's subscription is inactive, so the rest of your dashboard is closed. Contact Vigor to activate it.";
 
 export default function Subscription() {
   const { data } = useOutletContext();

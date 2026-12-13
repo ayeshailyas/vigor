@@ -7,7 +7,6 @@ import ErrorMessage from "../../components/ErrorMessage";
 import AddAccountDialog from "../../components/dashboard/AddAccountDialog";
 import { NewChargeDialog, NewSubscriptionDialog, PaymentDialog } from "../../components/dashboard/BillingDialogs";
 import FormDialog from "../../components/dashboard/FormDialog";
-import GymDialog from "../../components/dashboard/GymDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import Select from "../../components/dashboard/Select";
@@ -130,9 +129,11 @@ function SetupCard({ entity, request, payments, onAction }) {
           <p className="mt-0.5 font-semibold">{next.label}</p>
           {next.note && <p className="text-sm text-muted">{next.note}</p>}
         </div>
-        <Button variant={next.waiting ? "outline" : "primary"} onClick={() => open(next)} aria-label={`${next.actionLabel} for ${entity.entity_name}`}>
-          {next.actionLabel}
-        </Button>
+        {next.action && (
+          <Button variant={next.waiting ? "outline" : "primary"} onClick={() => open(next)} aria-label={`${next.actionLabel} for ${entity.entity_name}`}>
+            {next.actionLabel}
+          </Button>
+        )}
       </div>
 
       <ol className="mt-4 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
@@ -218,7 +219,7 @@ export default function Onboarding() {
 
       <section className="mb-10">
         <SectionHeading title="Setting up" count={settingUp.length}>
-          Employees can use their dashboard once the subscription is active. Vigor doesn't send email, so contact the city yourself.
+          Employees can only use their dashboard once the subscription is active. Vigor doesn't send email, so contact the city yourself.
         </SectionHeading>
         {settingUp.length === 0 && <Card><p className="text-muted">No cities are being set up right now.</p></Card>}
         <div className="grid gap-4">
@@ -274,7 +275,6 @@ export default function Onboarding() {
           defaults={managerDefaults(setup.entity)} onAdded={showPassword} onClose={closeSetup}
         />
       )}
-      {setup?.type === "gym" && <GymDialog entity={setup.entity} onSaved={reload} onClose={closeSetup} />}
       {setup?.type === "reset" && (
         <FormDialog title={`Reset ${setup.step.account.first_name}'s password?`} submitLabel="Reset password" onSubmit={resetPassword} onClose={closeSetup}>
           <p className="text-sm text-muted">Their current temporary password stops working, and you'll get a new one to share with them.</p>
