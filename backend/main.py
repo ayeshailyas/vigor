@@ -1,11 +1,29 @@
 import os
 import math
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
-from auth import create_access_token, hash_password, require_roles, verify_password
+from auth import (
+    TEMP_PASSWORD_DAYS,
+    create_access_token,
+    generate_temporary_password,
+    hash_password,
+    require_roles,
+    verify_password,
+)
 from db import get_connection
+from sessions import (
+    REFRESH_COOKIE,
+    clear_refresh_cookie,
+    create_session,
+    refresh_session,
+    revoke_session,
+    revoke_user_sessions,
+    set_refresh_cookie,
+)
+from validation import validate_email, validate_password
 
 app = FastAPI(title="Vigor API")
 
@@ -13,7 +31,7 @@ cors_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ORIGINS",
-        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://vigor-khaki.vercel.app",
     ).split(",")
     if origin.strip()
 ]
@@ -54,6 +72,43 @@ def assert_entity_access(current_user: dict, entity_id: int):
             detail="You do not have access to this municipality",
         )
 
+def require_trusted_origin(request: Request):
+    # For endpoints that act on the refresh cookie, which browsers send by themselves.
+    origin = request.headers.get("origin")
+    if origin and origin not in cors_origins:
+        raise HTTPException(status_code=400, detail="Request origin is not allowed")
+
+# Returned for the signed-in user by register, login, refresh, and /api/users/me.
+USER_COLUMNS = """
+    user_id, entity_id, email, first_name, last_name, role, is_active, is_manager,
+    created_at,
+    temp_password_expires_at IS NOT NULL AS must_change_password
+"""
+
+@contextmanager
+def transaction(conflict_detail: str | None = None):
+    """Yield a cursor, then commit, or roll back if anything fails."""
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        yield cursor
+        conn.commit()
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e, conflict_detail)
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 #~~~~~~~~#
 # HEALTH #
 #~~~~~~~~#
@@ -67,7 +122,7 @@ def health_check():
 #~~~~~~~~~~~~~~~~#
 
 @app.post("/api/auth/register", status_code=201)
-def register(body: dict):
+def register(body: dict, request: Request, response: Response):
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
     first_name = (body.get("first_name") or "").strip()
@@ -78,6 +133,9 @@ def register(body: dict):
             status_code=400,
             detail="email, password, first_name, and last_name are required",
         )
+
+    validate_email(email)
+    validate_password(password)
 
     password_hash = hash_password(password)
 
@@ -93,19 +151,21 @@ def register(body: dict):
             """,
             (email, password_hash, first_name, last_name),
         )
-        conn.commit()
-
         new_user_id = cursor.lastrowid
         cursor.execute(
-            """
-            SELECT user_id, entity_id, email, first_name, last_name, role, is_active, created_at
+            f"""
+            SELECT {USER_COLUMNS}
             FROM Users
             WHERE user_id = %s
             """,
             (new_user_id,),
         )
         user = cursor.fetchone()
-        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        refresh_token = create_session(cursor, new_user_id)
+        conn.commit()
+
+        set_refresh_cookie(request, response, refresh_token)
+        token = create_access_token(user)
         return {"token": token, "user": user}
     except Error as e:
         if conn:
@@ -118,7 +178,7 @@ def register(body: dict):
             conn.close()
 
 @app.post("/api/auth/login")
-def login(body: dict):
+def login(body: dict, request: Request, response: Response):
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
 
@@ -131,8 +191,9 @@ def login(body: dict):
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """
-            SELECT user_id, entity_id, email, password_hash, first_name, last_name, role, is_active
+            f"""
+            SELECT {USER_COLUMNS}, password_hash,
+                   COALESCE(temp_password_expires_at <= NOW(), FALSE) AS is_expired
             FROM Users
             WHERE email = %s
             """,
@@ -144,12 +205,30 @@ def login(body: dict):
             raise HTTPException(status_code=401, detail="Invalid email or password")
 
         if not user["is_active"]:
-            raise HTTPException(status_code=403, detail="Account is deactivated")
+            raise HTTPException(
+                status_code=403,
+                detail="This account has been deactivated. Contact Vigor support for help.",
+            )
 
+        if user.pop("is_expired"):
+            raise HTTPException(
+                status_code=403,
+                detail="Your temporary password has expired. Ask the person who set up your account for a new one.",
+            )
+
+        old_token = request.cookies.get(REFRESH_COOKIE)
+        if old_token:
+            revoke_session(cursor, old_token)
+        refresh_token = create_session(cursor, user["user_id"])
+        conn.commit()
+
+        set_refresh_cookie(request, response, refresh_token)
         user.pop("password_hash")
-        token = create_access_token(user["user_id"], user["role"], user["entity_id"])
+        token = create_access_token(user)
         return {"token": token, "user": user}
     except Error as e:
+        if conn:
+            conn.rollback()
         handle_db_error(e)
     finally:
         if cursor:
@@ -157,9 +236,78 @@ def login(body: dict):
         if conn:
             conn.close()
 
-@app.post("/api/auth/logout", status_code=204)
-def logout(current_user: dict = Depends(require_roles("Member", "Staff", "Admin"))):
-    return Response(status_code=204)
+@app.post("/api/auth/refresh", dependencies=[Depends(require_trusted_origin)])
+def refresh(request: Request, response: Response):
+    refresh_token = request.cookies.get(REFRESH_COOKIE)
+    if not refresh_token:
+        raise HTTPException(status_code=401, detail="Session has ended")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        session = refresh_session(cursor, refresh_token)
+        conn.commit()
+        if not session:
+            raise HTTPException(status_code=401, detail="Session has ended")
+
+        user_id, new_refresh_token = session
+        cursor.execute(
+            f"""
+            SELECT {USER_COLUMNS},
+                   COALESCE(temp_password_expires_at <= NOW(), FALSE) AS is_expired
+            FROM Users
+            WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        user = cursor.fetchone()
+        if not user or not user["is_active"]:
+            raise HTTPException(status_code=403, detail="Account is deactivated")
+        if user.pop("is_expired"):
+            raise HTTPException(status_code=401, detail="Session has ended")
+
+        set_refresh_cookie(request, response, new_refresh_token)
+        token = create_access_token(user)
+        return {"token": token, "user": user}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+# Uses the refresh cookie, so it works even after the access token has expired.
+@app.post(
+    "/api/auth/logout", status_code=204, dependencies=[Depends(require_trusted_origin)]
+)
+def logout(request: Request):
+    refresh_token = request.cookies.get(REFRESH_COOKIE)
+    if refresh_token:
+        conn = None
+        cursor = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            revoke_session(cursor, refresh_token)
+            conn.commit()
+        except Error as e:
+            if conn:
+                conn.rollback()
+            handle_db_error(e)
+        finally:
+            if cursor:
+                cursor.close()
+            if conn:
+                conn.close()
+
+    response = Response(status_code=204)
+    clear_refresh_cookie(response)
+    return response
 
 #~~~~~~~#
 # USERS #
@@ -175,9 +323,8 @@ def get_my_profile(
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """
-            SELECT user_id, entity_id, email, first_name, last_name,
-                   role, is_active, created_at, updated_at
+            f"""
+            SELECT {USER_COLUMNS}, updated_at
             FROM Users
             WHERE user_id = %s
             """,
@@ -210,6 +357,8 @@ def update_my_profile(
             detail="first_name, last_name, and email are required",
         )
 
+    validate_email(email)
+
     conn = None
     cursor = None
     try:
@@ -226,9 +375,8 @@ def update_my_profile(
         conn.commit()
 
         cursor.execute(
-            """
-            SELECT user_id, entity_id, email, first_name, last_name,
-                   role, is_active, created_at, updated_at
+            f"""
+            SELECT {USER_COLUMNS}, updated_at
             FROM Users
             WHERE user_id = %s
             """,
@@ -251,7 +399,10 @@ def update_my_profile(
 @app.put("/api/users/me/password", status_code=204)
 def change_my_password(
     body: dict,
-    current_user: dict = Depends(require_roles("Member", "Staff", "Admin")),
+    request: Request,
+    current_user: dict = Depends(
+        require_roles("Member", "Staff", "Admin", allow_temporary_password=True)
+    ),
 ):
     current_password = body.get("current_password") or ""
     new_password = body.get("new_password") or ""
@@ -262,6 +413,12 @@ def change_my_password(
             detail="current_password and new_password are required",
         )
 
+    validate_password(new_password)
+    if new_password == current_password:
+        raise HTTPException(
+            status_code=400, detail="Choose a password that's different from your current one"
+        )
+
     conn = None
     cursor = None
     try:
@@ -269,7 +426,8 @@ def change_my_password(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT password_hash
+            SELECT password_hash,
+                   COALESCE(temp_password_expires_at <= NOW(), FALSE) AS is_expired
             FROM Users
             WHERE user_id = %s
             """,
@@ -281,18 +439,26 @@ def change_my_password(
 
         if not verify_password(current_password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Current password is incorrect")
+        if user["is_expired"]:
+            raise HTTPException(status_code=403, detail="Your temporary password has expired")
 
         new_hash = hash_password(new_password)
         cursor.execute(
             """
             UPDATE Users
-            SET password_hash = %s
+            SET password_hash = %s, temp_password_expires_at = NULL
             WHERE user_id = %s
             """,
             (new_hash, current_user["user_id"]),
         )
+        # Log out every device, then start a new session for this one.
+        revoke_user_sessions(cursor, current_user["user_id"])
+        refresh_token = create_session(cursor, current_user["user_id"])
         conn.commit()
-        return Response(status_code=204)
+
+        response = Response(status_code=204)
+        set_refresh_cookie(request, response, refresh_token)
+        return response
     except Error as e:
         if conn:
             conn.rollback()
@@ -327,6 +493,7 @@ def deactivate_my_account(
             """,
             (current_user["user_id"],),
         )
+        revoke_user_sessions(cursor, current_user["user_id"])
         conn.commit()
         return Response(status_code=204)
     except Error as e:
@@ -338,45 +505,177 @@ def deactivate_my_account(
             cursor.close()
         if conn:
             conn.close()
+
+#~~~~~~~~~~~~~~~~~~~~#
+# ACCOUNT MANAGEMENT #
+#~~~~~~~~~~~~~~~~~~~~#
+
+# Admins manage every account. Managers manage Staff, including other managers, in
+# their own municipality. Nobody manages their own account here, so the last admin
+# can't be removed.
+
+def require_account_manager(cursor, current_user: dict, entity_id: int | None = None) -> dict:
+    """Check the database, because an access token can be 15 minutes out of date.
+
+    Pass entity_id to also allow that municipality's managers.
+    """
+    cursor.execute(
+        """
+        SELECT role, entity_id, is_manager
+        FROM Users
+        WHERE user_id = %s AND is_active = TRUE AND temp_password_expires_at IS NULL
+        FOR UPDATE
+        """,
+        (current_user["user_id"],),
+    )
+    actor = cursor.fetchone()
+    if actor and actor["role"] == "Admin":
+        return actor
+    if actor and actor["is_manager"] and entity_id is not None and actor["entity_id"] == entity_id:
+        return actor
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+def get_managed_user(cursor, current_user: dict, user_id: int) -> dict:
+    """Return a user that current_user is allowed to manage."""
+    if user_id == current_user["user_id"]:
+        raise HTTPException(status_code=400, detail="You can't do this to your own account")
+    actor = require_account_manager(cursor, current_user, current_user["entity_id"])
+    cursor.execute(
+        "SELECT user_id, role, entity_id, is_active FROM Users WHERE user_id = %s FOR UPDATE",
+        (user_id,),
+    )
+    user = cursor.fetchone()
+    in_scope = user and (
+        actor["role"] == "Admin"
+        or (user["role"] == "Staff" and user["entity_id"] == actor["entity_id"])
+    )
+    if not in_scope:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+def parse_new_account(body: dict) -> dict:
+    account = {
+        "email": (body.get("email") or "").strip().lower(),
+        "first_name": (body.get("first_name") or "").strip(),
+        "last_name": (body.get("last_name") or "").strip(),
+    }
+    if not all(account.values()):
+        raise HTTPException(
+            status_code=400, detail="email, first_name, and last_name are required"
+        )
+    validate_email(account["email"])
+    return account
+
+def parse_is_manager(body: dict, default: bool | None = None) -> bool:
+    is_manager = body.get("is_manager", default)
+    if not isinstance(is_manager, bool):
+        raise HTTPException(status_code=400, detail="is_manager must be true or false")
+    return is_manager
+
+def insert_account(
+    cursor,
+    account: dict,
+    password_hash: str,
+    role: str,
+    entity_id: int | None = None,
+    is_manager: bool = False,
+) -> dict:
+    cursor.execute(
+        """
+        INSERT INTO Users (entity_id, email, password_hash, temp_password_expires_at,
+                           first_name, last_name, role, is_manager)
+        VALUES (%s, %s, %s, NOW() + INTERVAL %s DAY, %s, %s, %s, %s)
+        """,
+        (
+            entity_id,
+            account["email"],
+            password_hash,
+            TEMP_PASSWORD_DAYS,
+            account["first_name"],
+            account["last_name"],
+            role,
+            is_manager,
+        ),
+    )
+    cursor.execute(
+        f"""
+        SELECT {USER_COLUMNS}, temp_password_expires_at
+        FROM Users
+        WHERE user_id = %s
+        """,
+        (cursor.lastrowid,),
+    )
+    return cursor.fetchone()
+
+@app.get("/api/admins")
+def list_admins(current_user: dict = Depends(require_roles("Admin"))):
+    with transaction() as cursor:
+        cursor.execute(
+            f"""
+            SELECT {USER_COLUMNS}, temp_password_expires_at
+            FROM Users
+            WHERE role = 'Admin'
+            ORDER BY last_name, first_name
+            """
+        )
+        return cursor.fetchall()
+
+@app.post("/api/admins", status_code=201)
+def create_admin(
+    body: dict, response: Response, current_user: dict = Depends(require_roles("Admin"))
+):
+    account = parse_new_account(body)
+    temporary_password = generate_temporary_password()
+    password_hash = hash_password(temporary_password)
+
+    with transaction("Email is already registered") as cursor:
+        require_account_manager(cursor, current_user)
+        user = insert_account(cursor, account, password_hash, "Admin")
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"user": user, "temporary_password": temporary_password}
+
+@app.post("/api/users/{user_id}/reset-password")
+def reset_user_password(
+    user_id: int,
+    response: Response,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    temporary_password = generate_temporary_password()
+    password_hash = hash_password(temporary_password)
+
+    with transaction() as cursor:
+        user = get_managed_user(cursor, current_user, user_id)
+        if not user["is_active"]:
+            raise HTTPException(status_code=409, detail="This account has been deactivated")
+        cursor.execute(
+            """
+            UPDATE Users
+            SET password_hash = %s, temp_password_expires_at = NOW() + INTERVAL %s DAY
+            WHERE user_id = %s
+            """,
+            (password_hash, TEMP_PASSWORD_DAYS, user_id),
+        )
+        revoke_user_sessions(cursor, user_id)
+        cursor.execute(
+            f"SELECT {USER_COLUMNS}, temp_password_expires_at FROM Users WHERE user_id = %s",
+            (user_id,),
+        )
+        user = cursor.fetchone()
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"user": user, "temporary_password": temporary_password}
 
 @app.delete("/api/users/{user_id}", status_code=204)
 def deactivate_user(
     user_id: int,
-    current_user: dict = Depends(require_roles("Admin")),
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    if user_id == current_user["user_id"]:
-        raise HTTPException(
-            status_code=400, detail="Admins cannot deactivate their own account"
-        )
-    
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT user_id FROM Users WHERE user_id = %s", (user_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="User not found")
-
-        cursor.execute(
-            """
-            UPDATE Users
-            SET is_active = FALSE
-            WHERE user_id = %s
-            """,
-            (user_id,),
-        )
-        conn.commit()
-        return Response(status_code=204)
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+    with transaction() as cursor:
+        get_managed_user(cursor, current_user, user_id)
+        cursor.execute("UPDATE Users SET is_active = FALSE WHERE user_id = %s", (user_id,))
+        revoke_user_sessions(cursor, user_id)
+    return Response(status_code=204)
 
 #~~~~~~~~~~~~~~~~~~~~#
 # MUNICIPAL ENTITIES #
@@ -571,8 +870,8 @@ def list_entity_staff(
             raise HTTPException(status_code=404, detail="Municipal entity not found")
 
         cursor.execute(
-            """
-            SELECT user_id, email, first_name, last_name, role, is_active
+            f"""
+            SELECT {USER_COLUMNS}, temp_password_expires_at
             FROM Users
             WHERE entity_id = %s AND role = 'Staff'
             ORDER BY last_name, first_name
@@ -592,63 +891,50 @@ def list_entity_staff(
 def create_entity_staff(
     entity_id: int,
     body: dict,
-    current_user: dict = Depends(require_roles("Admin")),
+    response: Response,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    email = (body.get("email") or "").strip().lower()
-    password = body.get("password") or ""
-    first_name = (body.get("first_name") or "").strip()
-    last_name = (body.get("last_name") or "").strip()
+    account = parse_new_account(body)
+    is_manager = parse_is_manager(body, default=False)
+    temporary_password = generate_temporary_password()
+    password_hash = hash_password(temporary_password)
 
-    if not all([email, password, first_name, last_name]):
-        raise HTTPException(
-            status_code=400,
-            detail="email, password, first_name, and last_name are required",
-        )
-
-    password_hash = hash_password(password)
-
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
+    with transaction("Email is already registered") as cursor:
+        require_account_manager(cursor, current_user, entity_id)
         cursor.execute(
             """
-            INSERT INTO Users (entity_id, email, password_hash, first_name, last_name, role)
-            SELECT e.entity_id, %s, %s, %s, %s, 'Staff'
-            FROM MunicipalEntities e
-            WHERE e.entity_id = %s AND e.is_active = TRUE
+            SELECT entity_id FROM MunicipalEntities
+            WHERE entity_id = %s AND is_active = TRUE
             """,
-            (email, password_hash, first_name, last_name, entity_id),
+            (entity_id,),
         )
-        if cursor.rowcount == 0:
-            conn.rollback()
+        if not cursor.fetchone():
             raise HTTPException(
-                status_code=404,
-                detail="Municipal entity not found or inactive",
+                status_code=404, detail="Municipal entity not found or inactive"
             )
-        conn.commit()
+        user = insert_account(cursor, account, password_hash, "Staff", entity_id, is_manager)
 
-        new_user_id = cursor.lastrowid
+    response.headers["Cache-Control"] = "no-store"
+    return {"user": user, "temporary_password": temporary_password}
+
+@app.patch("/api/municipal-entities/{entity_id}/staff/{user_id}")
+def update_entity_staff(
+    entity_id: int,
+    user_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    is_manager = parse_is_manager(body)
+
+    with transaction() as cursor:
+        user = get_managed_user(cursor, current_user, user_id)
+        if user["role"] != "Staff" or user["entity_id"] != entity_id:
+            raise HTTPException(status_code=404, detail="User not found")
         cursor.execute(
-            """
-            SELECT user_id, entity_id, email, first_name, last_name,
-                   role, is_active, created_at
-            FROM Users
-            WHERE user_id = %s
-            """,
-            (new_user_id,),
+            "UPDATE Users SET is_manager = %s WHERE user_id = %s", (is_manager, user_id)
         )
+        cursor.execute(f"SELECT {USER_COLUMNS} FROM Users WHERE user_id = %s", (user_id,))
         return cursor.fetchone()
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e, "Email is already registered")
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
 #~~~~~~#
 # GYMS #
@@ -1436,10 +1722,12 @@ def list_my_reviews(current_user: dict = Depends(require_roles("Member"))):
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT review_id, gym_id, rating, comment, created_at, updated_at
-            FROM Reviews
-            WHERE user_id = %s
-            ORDER BY created_at DESC
+            SELECT r.review_id, r.gym_id, g.gym_name, r.rating, r.comment,
+                   r.created_at, r.updated_at
+            FROM Reviews r
+            JOIN OutdoorGyms g ON g.gym_id = r.gym_id
+            WHERE r.user_id = %s
+            ORDER BY r.created_at DESC, r.review_id DESC
             """,
             (current_user["user_id"],),
         )
@@ -1707,11 +1995,14 @@ def list_my_maintenance_requests(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT request_id, gym_id, equipment_type_id, description,
-                   request_status, status_notes, submitted_at, resolved_at
-            FROM MaintenanceRequests
-            WHERE user_id = %s
-            ORDER BY submitted_at DESC
+            SELECT mr.request_id, mr.gym_id, g.gym_name, mr.equipment_type_id,
+                   et.equipment_name, mr.description, mr.request_status,
+                   mr.status_notes, mr.submitted_at, mr.resolved_at
+            FROM MaintenanceRequests mr
+            JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            LEFT JOIN EquipmentTypes et ON et.equipment_type_id = mr.equipment_type_id
+            WHERE mr.user_id = %s
+            ORDER BY mr.submitted_at DESC, mr.request_id DESC
             """,
             (current_user["user_id"],),
         )
@@ -2474,6 +2765,266 @@ def cancel_subscription(
         if conn:
             conn.close()
 
+#~~~~~~~~~~~~~~~#
+# PLAN REQUESTS #
+#~~~~~~~~~~~~~~~#
+
+PLAN_REQUEST_SQL = """
+    SELECT r.plan_request_id, r.plan_id, p.plan_name, p.monthly_price, r.entity_id,
+           r.city_name, r.contact_name, r.contact_email, r.contact_phone, r.message,
+           r.request_status, r.created_at, r.updated_at
+    FROM PlanRequests r
+    JOIN SubscriptionPlans p ON p.plan_id = r.plan_id
+"""
+
+def lock_pending_plan_request(cursor, plan_request_id: int) -> dict:
+    cursor.execute(
+        """
+        SELECT plan_request_id, plan_id, city_name, contact_email,
+               contact_phone, request_status
+        FROM PlanRequests
+        WHERE plan_request_id = %s
+        FOR UPDATE
+        """,
+        (plan_request_id,),
+    )
+    plan_request = cursor.fetchone()
+    if not plan_request:
+        raise HTTPException(status_code=404, detail="Plan request not found")
+    if plan_request["request_status"] != "Pending":
+        raise HTTPException(
+            status_code=409,
+            detail=f"This request was already {plan_request['request_status'].lower()}",
+        )
+    return plan_request
+
+@app.post("/api/plan-requests", status_code=201)
+def create_plan_request(body: dict):
+    plan_id = body.get("plan_id")
+    if not isinstance(plan_id, int) or isinstance(plan_id, bool):
+        raise HTTPException(status_code=400, detail="plan_id (int) is required")
+
+    # Field name -> longest value allowed
+    limits = {
+        "city_name": 150,
+        "contact_name": 200,
+        "contact_email": 255,
+        "contact_phone": 30,
+        "message": 1000,
+    }
+    fields = {}
+    for name, limit in limits.items():
+        value = body.get(name)
+        if value is not None and not isinstance(value, str):
+            raise HTTPException(status_code=400, detail=f"{name} must be a string")
+        fields[name] = (value or "").strip() or None
+        if fields[name] and len(fields[name]) > limit:
+            raise HTTPException(
+                status_code=400, detail=f"{name} must be {limit} characters or fewer"
+            )
+
+    if not all([fields["city_name"], fields["contact_name"], fields["contact_email"]]):
+        raise HTTPException(
+            status_code=400,
+            detail="city_name, contact_name, and contact_email are required",
+        )
+    if "@" not in fields["contact_email"]:
+        raise HTTPException(status_code=400, detail="contact_email must be a valid email")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT plan_request_id
+            FROM PlanRequests
+            WHERE city_name = %s AND contact_email = %s AND request_status = 'Pending'
+            LIMIT 1
+            """,
+            (fields["city_name"], fields["contact_email"]),
+        )
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=409,
+                detail="We already have your request and will be in touch",
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO PlanRequests (
+                plan_id, city_name, contact_name, contact_email, contact_phone, message
+            )
+            SELECT plan_id, %s, %s, %s, %s, %s
+            FROM SubscriptionPlans
+            WHERE plan_id = %s AND is_active = TRUE
+            """,
+            (*fields.values(), plan_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="That plan isn't available")
+        conn.commit()
+        return {"plan_request_id": cursor.lastrowid, "request_status": "Pending"}
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.get("/api/plan-requests")
+def list_plan_requests(
+    status: str | None = None,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    status = (status or "").strip() or None
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = PLAN_REQUEST_SQL
+        params = []
+        if status:
+            sql += " WHERE r.request_status = %s"
+            params.append(status)
+        sql += " ORDER BY r.created_at DESC, r.plan_request_id DESC"
+        cursor.execute(sql, tuple(params))
+        return cursor.fetchall()
+    except Error as e:
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/plan-requests/{plan_request_id}/approve")
+def approve_plan_request(
+    plan_request_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    # Optional: attach to a municipality that already exists instead of creating one.
+    entity_id = body.get("entity_id")
+    if entity_id is not None and (
+        not isinstance(entity_id, int) or isinstance(entity_id, bool)
+    ):
+        raise HTTPException(status_code=400, detail="entity_id must be an integer")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+        plan_request = lock_pending_plan_request(cursor, plan_request_id)
+
+        if entity_id is None:
+            cursor.execute(
+                """
+                INSERT INTO MunicipalEntities (entity_name, contact_email, contact_phone)
+                VALUES (%s, %s, %s)
+                """,
+                (
+                    plan_request["city_name"],
+                    plan_request["contact_email"],
+                    plan_request["contact_phone"],
+                ),
+            )
+            entity_id = cursor.lastrowid
+
+        cursor.execute(
+            """
+            INSERT INTO MunicipalSubscriptions (
+                entity_id, plan_id, monthly_price, start_date, subscription_status
+            )
+            SELECT e.entity_id, p.plan_id, p.monthly_price, CURRENT_DATE(), 'Pending'
+            FROM MunicipalEntities e
+            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
+            WHERE e.entity_id = %s AND e.is_active = TRUE
+            """,
+            (plan_request["plan_id"], entity_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=409,
+                detail="The municipality is inactive or the plan has been retired",
+            )
+
+        cursor.execute(
+            """
+            UPDATE PlanRequests
+            SET request_status = 'Approved', entity_id = %s
+            WHERE plan_request_id = %s
+            """,
+            (entity_id, plan_request_id),
+        )
+        conn.commit()
+
+        cursor.execute(
+            PLAN_REQUEST_SQL + " WHERE r.plan_request_id = %s", (plan_request_id,)
+        )
+        return cursor.fetchone()
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+@app.post("/api/plan-requests/{plan_request_id}/decline")
+def decline_plan_request(
+    plan_request_id: int,
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        conn.start_transaction()
+        lock_pending_plan_request(cursor, plan_request_id)
+        cursor.execute(
+            """
+            UPDATE PlanRequests
+            SET request_status = 'Declined'
+            WHERE plan_request_id = %s
+            """,
+            (plan_request_id,),
+        )
+        conn.commit()
+
+        cursor.execute(
+            PLAN_REQUEST_SQL + " WHERE r.plan_request_id = %s", (plan_request_id,)
+        )
+        return cursor.fetchone()
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except Error as e:
+        if conn:
+            conn.rollback()
+        handle_db_error(e)
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
 #~~~~~~~~~~#
 # PAYMENTS #
 #~~~~~~~~~~#
@@ -2958,44 +3509,43 @@ def create_checkin(
     gym_id: int,
     current_user: dict = Depends(require_roles("Member")),
 ):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
+    with transaction() as cursor:
+        cursor.execute(
+            "SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s AND is_active = TRUE",
+            (gym_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found or inactive")
+
+        # Scanning the same QR code twice shouldn't count as two visits.
         cursor.execute(
             """
-            INSERT INTO Checkins (user_id, gym_id)
-            SELECT %s, g.gym_id
-            FROM OutdoorGyms g
-            WHERE g.gym_id = %s AND g.is_active = TRUE
+            SELECT checkin_id
+            FROM Checkins
+            WHERE user_id = %s AND gym_id = %s AND checked_in_at > NOW() - INTERVAL 1 HOUR
+            LIMIT 1
             """,
             (current_user["user_id"], gym_id),
         )
-        if cursor.rowcount == 0:
-            conn.rollback()
-            raise HTTPException(status_code=404, detail="Gym not found or inactive")
-        conn.commit()
+        if cursor.fetchone():
+            raise HTTPException(
+                status_code=409,
+                detail="You already checked in here within the last hour",
+            )
 
-        new_checkin_id = cursor.lastrowid
+        cursor.execute(
+            "INSERT INTO Checkins (user_id, gym_id) VALUES (%s, %s)",
+            (current_user["user_id"], gym_id),
+        )
         cursor.execute(
             """
             SELECT checkin_id, user_id, gym_id, checked_in_at
             FROM Checkins
             WHERE checkin_id = %s
             """,
-            (new_checkin_id,),
+            (cursor.lastrowid,),
         )
         return cursor.fetchone()
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
 
 @app.get("/api/users/me/checkins")
@@ -3007,10 +3557,11 @@ def list_my_checkins(current_user: dict = Depends(require_roles("Member"))):
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT checkin_id, gym_id, checked_in_at
-            FROM Checkins
-            WHERE user_id = %s
-            ORDER BY checked_in_at DESC, checkin_id DESC
+            SELECT c.checkin_id, c.gym_id, g.gym_name, c.checked_in_at
+            FROM Checkins c
+            JOIN OutdoorGyms g ON g.gym_id = c.gym_id
+            WHERE c.user_id = %s
+            ORDER BY c.checked_in_at DESC, c.checkin_id DESC
             """,
             (current_user["user_id"],),
         )

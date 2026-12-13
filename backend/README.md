@@ -49,7 +49,15 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
    uvicorn main:app --reload
    ```
 
-5. **Verify:**
+5. **Create the first admin** (new databases without the seed data, such as production):
+
+   ```bash
+   python create_admin.py
+   ```
+
+   It stops if an admin already exists. After that, admins add others from the dashboard.
+
+6. **Verify:**
    - Health check: `GET http://127.0.0.1:8000/api/health`
    - Interactive OpenAPI / Swagger docs: `http://127.0.0.1:8000/docs`
 
@@ -57,13 +65,17 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
 
 ## Authentication & Authorization
 
-- **Token format:** Stateless JWTs returned by `POST /api/auth/register` and `POST /api/auth/login` as `{"token": "<jwt>", "user": { ... }}`.
+- **Access token:** a JWT that lasts 15 minutes. `POST /api/auth/register`, `/login`, and `/refresh` return it as `{"token": "<jwt>", "user": { ... }}`.
+- **Refresh token:** an `HttpOnly` cookie named `vigor_refresh`, set by the same endpoints. `POST /api/auth/refresh` exchanges it for a new access token and replaces the cookie.
+- **Sessions:** each login is a row in `UserSessions` and ends after 30 days without a refresh. `Staff` and `Admin` must also log in again 90 days after their last login. The limits are constants in `sessions.py`.
+- **Allowed origins:** refresh and logout reject browser requests from origins that aren't in `CORS_ORIGINS`.
 - **Protected routes:** Require `Authorization: Bearer <token>`.
 - **Roles:**
   - `Member` — public users; scoped to their own profile, reviews, maintenance requests, and check-ins.
-  - `Staff` — municipal staff; scoped to their assigned `entity_id`.
+  - `Staff` — municipal staff; scoped to their assigned `entity_id`. Staff with `is_manager` set are managers, who also manage the staff accounts in their own municipality.
+  - New admin, manager, and staff accounts get a temporary password that lasts 7 days. Until it's replaced, the account can only change its password or log out.
   - `Admin` — platform-wide access.
-- **Account deactivation:** `DELETE /api/users/me` (`Member`) and `DELETE /api/users/{user_id}` (`Admin`) soft-deactivate accounts (`is_active = FALSE`). Deactivated users are blocked from logging in; because JWTs are stateless, clients should discard tokens on `204` responses from logout or self-deactivation.
+- **Account deactivation:** `DELETE /api/users/me` (`Member`) and `DELETE /api/users/{user_id}` (`Admin`) soft-deactivate accounts (`is_active = FALSE`). Deactivated users can't log in and their sessions are revoked. A JWT they already hold works until it expires, up to 15 minutes later. Changing a password logs out all other devices the same way.
 
 ---
 
@@ -79,16 +91,16 @@ Database and validation errors are mapped to standard HTTP status codes:
 
 ---
 
-## API Surface (57 Endpoints + Health)
+## API Surface (66 Endpoints + Health)
 
 Full schemas and live request testing are available at `/docs`.
 
-1. **Auth & Users** — register, login, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, admin deactivation, and municipal staff management.
+1. **Auth & Users** — register, login, refresh, logout, profile (`GET`/`PUT /api/users/me`), password change, member self-deactivation, and account management: admins and managers create accounts, reset passwords, and deactivate accounts within their reach.
 2. **Municipal Entities** — public listing/detail and admin CRUD/deactivation.
 3. **Outdoor Gyms** — public search & filtering (name, address, entity, equipment, minimum rating, lat/lng radius), gym detail with ratings & maintenance summaries, and staff/admin CRUD.
 4. **Equipment & Inventory** — public catalog & gym inventory, admin equipment type management, and staff-scoped inventory CRUD.
 5. **Reviews** — public gym reviews, member review history, and member CRUD (one review per user per gym).
 6. **Maintenance** — member issue submission & soft cancellation, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
-7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality).
+7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality). Also plan requests: cities ask for a plan publicly, and an admin approves (creating the municipality and a pending subscription) or declines.
 8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment confirmation (auto-activates pending subscriptions).
-9. **Check-ins** — member gym check-ins, member check-in history, and staff/admin gym check-in logs.
+9. **Check-ins** — member gym check-ins (one per gym per hour, otherwise `409`), member check-in history, and staff/admin gym check-in logs.
