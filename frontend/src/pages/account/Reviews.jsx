@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import Button from "../../components/Button";
 import Card from "../../components/Card";
-import ReviewFields from "../../components/ReviewFields";
+import ReviewForm from "../../components/ReviewForm";
 import Stars from "../../components/Stars";
 import FormDialog from "../../components/dashboard/FormDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
@@ -10,47 +9,13 @@ import RowAction from "../../components/dashboard/RowAction";
 import { api } from "../../services/api";
 import { formatDate } from "../../utils/format";
 
-// Takes the place of the review's text while it's being edited.
-function EditReview({ review, onSave, onClose }) {
-  const form = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    form.current.querySelector("[name=rating]:checked").focus();
-  }, []);
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await onSave({ rating: Number(fields.get("rating")), comment: fields.get("comment").trim() || null });
-      onClose();
-    } catch (failure) {
-      setError(failure.message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form
-      ref={form} onSubmit={handleSubmit} className="mt-3 grid gap-3"
-      aria-label={`Edit your review of ${review.gym_name}`}
-    >
-      <ReviewFields review={review} />
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      <div className="flex gap-3">
-        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save review"}</Button>
-        <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
-      </div>
-    </form>
-  );
-}
-
 function ReviewCard({ review, onSave, onDelete }) {
   const [editing, setEditing] = useState(false);
+
+  async function save(changes) {
+    await onSave(changes);
+    setEditing(false);
+  }
 
   return (
     <Card>
@@ -62,7 +27,12 @@ function ReviewCard({ review, onSave, onDelete }) {
           {formatDate(review.created_at)}{review.updated_at !== review.created_at && " · Edited"}
         </p>
       </div>
-      {editing ? <EditReview review={review} onSave={onSave} onClose={() => setEditing(false)} /> : (
+      {editing ? (
+        <ReviewForm
+          label={`Edit your review of ${review.gym_name}`} review={review} submitLabel="Save review"
+          onSave={save} onClose={() => setEditing(false)}
+        />
+      ) : (
         <>
           <div className="mt-2"><Stars rating={review.rating} size="h-5 w-5" /></div>
           {review.comment && <p className="mt-3 wrap-anywhere">{review.comment}</p>}

@@ -166,7 +166,10 @@ INSERT INTO MaintenanceUpdates (update_id, request_id, user_id, previous_status,
 (16, 17, 4, 'Pending', 'Resolved', 'Latch repaired.', @today - INTERVAL 28 DAY + INTERVAL 15 HOUR),
 (17, 18, 7, 'Pending', 'In Progress', 'Bars closed off. New bracket ordered.', @today - INTERVAL 18 DAY + INTERVAL 14 HOUR),
 (18, 19, 7, 'Pending', 'Resolved', 'Strap replaced.', @today - INTERVAL 39 DAY + INTERVAL 15 HOUR),
-(19, 21, 7, 'Pending', 'In Progress', 'Waiting on parts from the supplier.', @today - INTERVAL 30 DAY + INTERVAL 14 HOUR);
+(19, 21, 7, 'Pending', 'In Progress', 'Waiting on parts from the supplier.', @today - INTERVAL 30 DAY + INTERVAL 14 HOUR),
+(20, 1, 6, 'Pending', 'Pending', 'It wobbled for me too. The first bar is fine.', @today - INTERVAL 2 DAY + INTERVAL 12 HOUR),
+(21, 7, 1, 'In Progress', 'In Progress', 'Still peeling, mostly on the left bar.', @today - INTERVAL 6 DAY + INTERVAL 17 HOUR),
+(22, 20, 2, 'Pending', 'Pending', 'It spins even without much weight on it.', @today - INTERVAL 10 DAY + INTERVAL 16 HOUR);
 
 INSERT INTO MunicipalSubscriptions (subscription_id, entity_id, plan_id, monthly_price, start_date, end_date, subscription_status) VALUES
 (1, 1, 2, 149.00, '2025-06-01', NULL, 'Active'),

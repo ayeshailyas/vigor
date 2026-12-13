@@ -1945,57 +1945,62 @@ def create_maintenance_request(
         if conn:
             conn.close()
 
-@app.get("/api/gyms/{gym_id}/maintenance-requests")
-def list_gym_maintenance_requests(
-    gym_id: int,
-    current_user: dict = Depends(require_roles("Staff", "Admin")),
-):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT gym_id, entity_id FROM OutdoorGyms WHERE gym_id = %s",
-            (gym_id,),
-        )
-        gym = cursor.fetchone()
-        if not gym:
-            raise HTTPException(status_code=404, detail="Gym not found")
+# Adds each request's history, oldest first. Gym pages show it to everyone, so names are
+# a first name and last initial, like on reviews.
+def with_updates(cursor, rows: list[dict]) -> list[dict]:
+    requests = {row["request_id"]: {**row, "updates": []} for row in rows}
+    if not requests:
+        return []
 
-        assert_entity_access(current_user, gym["entity_id"])
+    placeholders = ", ".join(["%s"] * len(requests))
+    cursor.execute(
+        f"""
+        SELECT mu.update_id, mu.request_id, mu.previous_status, mu.new_status,
+               mu.status_notes, mu.created_at,
+               CONCAT(u.first_name, ' ', LEFT(u.last_name, 1), '.') AS author_name,
+               CASE WHEN mu.user_id = mr.user_id THEN 'Reporter' ELSE u.role END AS author_role
+        FROM MaintenanceUpdates mu
+        JOIN MaintenanceRequests mr ON mr.request_id = mu.request_id
+        JOIN Users u ON u.user_id = mu.user_id
+        WHERE mu.request_id IN ({placeholders})
+        ORDER BY mu.update_id
+        """,
+        tuple(requests),
+    )
+    for update in cursor.fetchall():
+        requests[update.pop("request_id")]["updates"].append(update)
+    return list(requests.values())
+
+@app.get("/api/gyms/{gym_id}/maintenance-requests")
+def list_gym_maintenance_requests(gym_id: int):
+    with transaction() as cursor:
+        cursor.execute("SELECT gym_id FROM OutdoorGyms WHERE gym_id = %s", (gym_id,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Gym not found")
 
         cursor.execute(
             """
-            SELECT request_id, gym_id, user_id, equipment_type_id, description,
-                   request_status, status_notes, submitted_at, updated_at, resolved_at
-            FROM MaintenanceRequests
-            WHERE gym_id = %s
-            ORDER BY submitted_at DESC
+            SELECT mr.request_id, mr.gym_id, mr.equipment_type_id, et.equipment_name,
+                   mr.description, mr.request_status, mr.submitted_at, mr.resolved_at,
+                   CONCAT(ru.first_name, ' ', LEFT(ru.last_name, 1), '.') AS reporter_name
+            FROM MaintenanceRequests mr
+            JOIN Users ru ON ru.user_id = mr.user_id
+            LEFT JOIN EquipmentTypes et ON et.equipment_type_id = mr.equipment_type_id
+            WHERE mr.gym_id = %s
+            ORDER BY mr.submitted_at DESC, mr.request_id DESC
             """,
             (gym_id,),
         )
-        return cursor.fetchall()
-    except Error as e:
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+        return with_updates(cursor, cursor.fetchall())
 
 @app.get("/api/users/me/maintenance-requests")
 def list_my_maintenance_requests(
     current_user: dict = Depends(require_roles("Member")),
 ):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
+    with transaction() as cursor:
         cursor.execute(
             """
-            SELECT mr.request_id, mr.gym_id, g.gym_name, mr.equipment_type_id,
+            SELECT mr.request_id, mr.gym_id, g.gym_name, g.is_active, mr.equipment_type_id,
                    et.equipment_name, mr.description, mr.request_status,
                    mr.status_notes, mr.submitted_at, mr.resolved_at
             FROM MaintenanceRequests mr
@@ -2006,14 +2011,7 @@ def list_my_maintenance_requests(
             """,
             (current_user["user_id"],),
         )
-        return cursor.fetchall()
-    except Error as e:
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+        return with_updates(cursor, cursor.fetchall())
 
 @app.get("/api/maintenance-requests/{request_id}")
 def get_maintenance_request(
@@ -2028,9 +2026,11 @@ def get_maintenance_request(
         cursor.execute(
             """
             SELECT mr.request_id, mr.gym_id, g.entity_id, mr.user_id,
+                   CONCAT(ru.first_name, ' ', LEFT(ru.last_name, 1), '.') AS reporter_name,
                    mr.equipment_type_id, mr.description, mr.request_status,
                    mr.status_notes, mr.submitted_at, mr.updated_at, mr.resolved_at
             FROM MaintenanceRequests mr
+            JOIN Users ru ON ru.user_id = mr.user_id
             JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
             WHERE mr.request_id = %s
             """,
@@ -2212,6 +2212,61 @@ def update_maintenance_request_status(
             cursor.close()
         if conn:
             conn.close()
+
+# A note from any member, such as "still broken". It joins the history without changing
+# the status, so previous_status and new_status are the same.
+@app.post("/api/maintenance-requests/{request_id}/updates", status_code=201)
+def add_maintenance_request_update(
+    request_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Member")),
+):
+    note = body.get("note")
+    note = note.strip() if isinstance(note, str) else ""
+    if not note:
+        raise HTTPException(status_code=400, detail="Write an update first")
+    if len(note) > 1000:
+        raise HTTPException(status_code=400, detail="Updates can be up to 1000 characters")
+
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT request_status
+            FROM MaintenanceRequests
+            WHERE request_id = %s
+            FOR UPDATE
+            """,
+            (request_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Maintenance request not found")
+
+        status = existing["request_status"]
+        if status not in ("Pending", "In Progress"):
+            raise HTTPException(
+                status_code=409,
+                detail="This request is closed, so it can't be updated. You can send a new one.",
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO MaintenanceUpdates (
+                request_id, user_id, previous_status, new_status, status_notes
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (request_id, current_user["user_id"], status, status, note),
+        )
+        cursor.execute(
+            """
+            SELECT update_id, request_id, previous_status, new_status, status_notes, created_at
+            FROM MaintenanceUpdates
+            WHERE update_id = %s
+            """,
+            (cursor.lastrowid,),
+        )
+        return cursor.fetchone()
 
 @app.delete("/api/maintenance-requests/{request_id}", status_code=204)
 def cancel_maintenance_request(

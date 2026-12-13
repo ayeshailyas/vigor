@@ -42,14 +42,14 @@ function UpdateDialog({ request, onSaved, onClose }) {
       <div className="rounded-lg bg-background p-4 text-sm">
         <p className="font-medium">{request.equipment_name}</p>
         <p className="mt-1">{request.description}</p>
-        <p className="mt-2 text-xs text-muted">Reported {formatDate(request.submitted_at)}</p>
+        <p className="mt-2 text-xs text-muted">Reported {formatDate(request.submitted_at)}{details && ` by ${details.reporter_name}`}</p>
       </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {!details && !error && <LoadingSpinner />}
       {details && (
         <>
           <Select label="Status" name="request_status" defaultValue={details.request_status} options={STAFF_STATUSES} />
-          <TextArea label="Notes" name="status_notes" defaultValue={details.status_notes ?? ""} placeholder="What was done, or what happens next?" />
+          <TextArea label="Notes (shown on the gym's page with your name)" name="status_notes" defaultValue={details.status_notes ?? ""} placeholder="What was done, or what happens next?" />
           {details.history.length > 0 && (
             <div>
               <h3 className="text-sm font-semibold">History</h3>
@@ -57,7 +57,7 @@ function UpdateDialog({ request, onSaved, onClose }) {
                 {details.history.map((update) => (
                   <li key={update.update_id}>
                     <p>
-                      {update.new_status}
+                      {update.previous_status === update.new_status ? "Update" : update.new_status}
                       <span className="text-xs text-muted"> · {update.first_name} {update.last_name}, {formatDate(update.created_at)}</span>
                     </p>
                     {update.status_notes && <p className="text-muted">{update.status_notes}</p>}

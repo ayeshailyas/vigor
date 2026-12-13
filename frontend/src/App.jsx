@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import PublicLayout from "./layouts/PublicLayout";
@@ -39,31 +38,10 @@ import Settings from "./pages/account/Settings";
 import ChoosePassword from "./pages/auth/ChoosePassword";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
-import { mockMaintenanceRequests } from "./data/mockMaintenanceRequests";
-import { mockUsers } from "./data/mockUsers";
 import AuthProvider from "./context/AuthProvider";
 import LocationProvider from "./context/LocationProvider";
 
-const demoMember = mockUsers[0];
-
 function App() {
-  const [requests, setRequests] = useState(mockMaintenanceRequests);
-
-  function submitRequest(report) {
-    const submittedAt = new Date().toISOString();
-    setRequests((current) => [
-      {
-        ...report,
-        request_id: Math.max(0, ...current.map((request) => request.request_id)) + 1,
-        user_id: demoMember.user_id,
-        request_status: "Pending",
-        submitted_at: submittedAt,
-        resolved_at: null,
-      },
-      ...current,
-    ]);
-  }
-
   return (
     <AuthProvider>
       <LocationProvider>
@@ -75,7 +53,7 @@ function App() {
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/gyms" element={<Gyms />} />
-                <Route path="/gyms/:id" element={<GymDetails requests={requests} onReport={submitRequest} />} />
+                <Route path="/gyms/:id" element={<GymDetails />} />
                 {/* Where a gym's QR code leads */}
                 <Route path="/gyms/:id/check-in" element={<CheckIn />} />
                 <Route path="/for-cities" element={<ForCities />} />
