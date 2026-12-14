@@ -9,7 +9,7 @@ Vigor helps people find free public outdoor gyms near them, see what equipment e
 - **Landing page** with a gym search and the closest or most popular gyms.
 - **Explore gyms**: a map and a list of every gym, loaded from the live API. Search by name, and filter by equipment (one or more types), rating, and miles from you. The list sorts by distance or rating, in either direction. The map groups nearby pins, draws the chosen distance, and opens full screen.
 - **Location prompt** that asks before using your location. It stays in the browser and is never saved, and you can stop sharing it at any time.
-- **Gym pages** with a photo, address, coordinates, accessibility details, directions, equipment, reviews, and maintenance requests with their history.
+- **Gym pages** with an address, coordinates, accessibility details, directions, equipment, reviews, and maintenance requests with their history.
 - **Reviews**: anyone can read them. Members can write one review per gym, and edit or delete it there.
 - **Maintenance requests**: anyone can follow them. Members report problems, add updates to any open request, and cancel their own.
 - **QR check-in**: members scan a code at the gym with their phone to record a visit. Admins download the codes from the dashboard's Gyms page.
