@@ -1,53 +1,55 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Mail, MapPin, Phone } from "lucide-react";
-import { siteInfo } from "../data/siteInfo";
+import { dashboardPath, settingsPath, useAuth } from "../context/auth";
+import { memberLinks } from "../data/memberLinks";
+import { contactEmail, siteInfo } from "../data/siteInfo";
+import { landingPage, loginState } from "../utils/authRedirect";
 
-const columns = [
-  {
-    title: "Explore",
-    links: [
-      { label: "Home", to: "/" },
-      { label: "Find gyms", to: "/gyms" },
-      { label: "For cities", to: "/for-cities" },
-    ],
-  },
-  {
-    title: "Account",
-    links: [
-      { label: "Log in", to: "/login" },
-      { label: "Create account", to: "/register" },
-    ],
-  },
-  {
-    title: "Support",
-    links: [
-      { label: "Contact us", href: `mailto:${siteInfo.email}` },
-      { label: "Report equipment", to: "/gyms" },
-    ],
-  },
-];
+function footerColumns(user, location) {
+  const explore = { label: "Explore gyms", to: "/gyms" };
+  if (!user) {
+    return [
+      { title: "Explore", links: [{ label: "Home", to: "/" }, explore, { label: "For cities", to: "/for-cities" }] },
+      {
+        title: "Account",
+        links: [
+          { label: "Log in", to: "/login", state: loginState(location) },
+          { label: "Sign up", to: "/register", state: loginState(location) },
+        ],
+      },
+    ];
+  }
+  // Nothing else opens until they replace their temporary password.
+  if (user.must_change_password) return [];
+  const ownLinks = user.role === "Member" ? memberLinks : [{ label: "Dashboard", to: dashboardPath(user) }];
+  return [
+    { title: "Explore", links: [explore] },
+    { title: "Account", links: [...ownLinks, { label: "Settings", to: settingsPath(user) }] },
+  ];
+}
 
+// For the public site and account pages. Dashboards have their own short one.
 export default function Footer() {
+  const { user, status } = useAuth();
+  const location = useLocation();
+  const email = contactEmail(user);
+  // Waits until we know who this is, so the wrong links don't flash.
+  const columns = status === "loading" ? [] : footerColumns(user, location);
+
   return (
     <footer className="bg-primary text-green-100">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1.5fr]">
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.5fr]">
         <div>
-          <Link to="/" className="text-2xl font-bold text-white">Vigor</Link>
+          <Link to={user ? landingPage(user) : "/"} className="text-2xl font-bold text-white">Vigor</Link>
           <p className="mt-3 max-w-xs text-sm">Free outdoor fitness, close to home.</p>
         </div>
 
-        {columns.map((column) => (
-          <nav key={column.title} aria-label={column.title}>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-white">{column.title}</h2>
+        {columns.map(({ title, links }) => (
+          <nav key={title} aria-label={title}>
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-white">{title}</h2>
             <ul className="mt-4 grid gap-2 text-sm">
-              {column.links.map((link) => (
-                <li key={link.label}>
-                  {link.href ? (
-                    <a href={link.href} className="hover:text-white hover:underline">{link.label}</a>
-                  ) : (
-                    <Link to={link.to} className="hover:text-white hover:underline">{link.label}</Link>
-                  )}
-                </li>
+              {links.map(({ label, to, state }) => (
+                <li key={to}><Link to={to} state={state} className="hover:text-white hover:underline">{label}</Link></li>
               ))}
             </ul>
           </nav>
@@ -57,8 +59,8 @@ export default function Footer() {
           <h2 className="text-sm font-semibold uppercase tracking-wider text-white">Get in touch</h2>
           <ul className="mt-4 grid gap-2 text-sm">
             <li>
-              <a href={`mailto:${siteInfo.email}`} className="flex items-center gap-2 hover:text-white hover:underline">
-                <Mail className="h-4 w-4" aria-hidden="true" /> {siteInfo.email}
+              <a href={`mailto:${email}`} className="flex items-center gap-2 hover:text-white hover:underline">
+                <Mail className="h-4 w-4" aria-hidden="true" /> {email}
               </a>
             </li>
             <li>

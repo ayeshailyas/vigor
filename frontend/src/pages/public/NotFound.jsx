@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const BLUSH = "#E9B4CB";
 
@@ -102,6 +103,8 @@ function PullUps() {
 }
 
 export default function NotFound() {
+  usePageTitle("Page not found");
+
   return (
     <section className="mx-auto max-w-2xl px-4 py-12 text-center sm:px-6 lg:py-16">
       <PullUps />

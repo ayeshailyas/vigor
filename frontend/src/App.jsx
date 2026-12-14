@@ -50,7 +50,6 @@ function App() {
 
               {/* Public layout */}
               <Route element={<PublicLayout />}>
-                <Route path="/" element={<Home />} />
                 <Route path="/gyms" element={<Gyms />} />
                 <Route path="/gyms/:id" element={<GymDetails />} />
                 {/* Where a gym's QR code leads */}
@@ -60,6 +59,7 @@ function App() {
                 <Route path="/pricing" element={<Navigate to="/for-cities" replace />} />
                 {/* Signed-out visitors only */}
                 <Route element={<GuestOnly />}>
+                  <Route path="/" element={<Home />} />
                   <Route path="/login" element={<Login />} />
                   <Route path="/register" element={<Register />} />
                 </Route>
@@ -89,6 +89,7 @@ function App() {
                   <Route path="check-in" element={<CheckinInstallation />} />
                   <Route path="admins" element={<Admins />} />
                   <Route path="plans" element={<Plans />} />
+                  <Route path="settings" element={<Settings />} />
                   {/* Old links to pages that were merged or removed */}
                   <Route path="requests" element={<Navigate to="/admin/onboarding" replace />} />
                   <Route path="subscriptions" element={<Navigate to="/admin/billing" replace />} />
@@ -99,7 +100,7 @@ function App() {
                 </Route>
               </Route>
 
-              {/* Employee dashboard, staff only */}
+              {/* Staff and manager dashboard, staff only */}
               <Route element={<RequireRole role="Staff" />}>
                 <Route path="/staff" element={<StaffLayout />}>
                   <Route index element={<StaffOverview />} />
@@ -107,6 +108,7 @@ function App() {
                   <Route path="gyms" element={<StaffGyms />} />
                   <Route path="subscription" element={<StaffSubscription />} />
                   <Route path="team" element={<StaffTeam />} />
+                  <Route path="settings" element={<Settings />} />
                 </Route>
               </Route>
 

@@ -12,3 +12,7 @@ const dashboards = { Admin: "/admin", Staff: "/staff" };
 export function dashboardPath(user) {
   return dashboards[user?.role];
 }
+
+export function settingsPath(user) {
+  return `${dashboardPath(user) ?? "/account"}/settings`;
+}

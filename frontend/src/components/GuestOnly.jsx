@@ -3,15 +3,15 @@ import { useAuth } from "../context/auth";
 import { afterLogin } from "../utils/authRedirect";
 import LoadingSpinner from "./LoadingSpinner";
 
-// Wraps /login and /register. Signing in re-renders this, which is what sends
-// the user to the right page.
+// Wraps Home, /login, and /register, which are only for visitors. Signing in
+// re-renders this, which is what sends the user to the right page.
 export default function GuestOnly() {
   const { user, status } = useAuth();
-  const { state } = useLocation();
+  const location = useLocation();
 
   if (status === "loading") return <LoadingSpinner />;
   if (user) {
-    const destination = afterLogin(user, state);
+    const destination = afterLogin(user, location);
     return <Navigate to={destination} state={destination.state} replace />;
   }
   return <Outlet />;

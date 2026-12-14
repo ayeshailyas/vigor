@@ -7,12 +7,12 @@ import LoadingSpinner from "../../components/LoadingSpinner";
 import LocationInfo from "../../components/LocationInfo";
 import LocationPrompt from "../../components/LocationPrompt";
 import LocationStatus from "../../components/LocationStatus";
-import { useAuth } from "../../context/auth";
 import { api } from "../../services/api";
 import { loginState } from "../../utils/authRedirect";
 import { useUserLocation } from "../../context/location";
 import { formatDistance, hasCoordinates, sortByDistance } from "../../utils/distance";
 import { homeCityGyms } from "../../utils/homeCity";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const steps = [
   {
@@ -43,10 +43,10 @@ function pickFeatured(gyms, coords) {
 }
 
 export default function Home() {
+  usePageTitle();
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { coords } = useUserLocation();
-  const { user } = useAuth();
   const location = useLocation();
   const [gyms, setGyms] = useState(null);
   const [gymsFailed, setGymsFailed] = useState(false);
@@ -240,17 +240,15 @@ export default function Home() {
             })}
           </div>
 
-          {!user && (
-            <div className="mt-12 text-center">
-              <Link
-                to="/login"
-                state={loginState(location)}
-                className="inline-block rounded-lg border border-primary px-8 py-3 font-semibold text-primary transition-colors hover:bg-green-50"
-              >
-                Log in
-              </Link>
-            </div>
-          )}
+          <div className="mt-12 text-center">
+            <Link
+              to="/login"
+              state={loginState(location)}
+              className="inline-block rounded-lg border border-primary px-8 py-3 font-semibold text-primary transition-colors hover:bg-green-50"
+            >
+              Log in
+            </Link>
+          </div>
         </div>
       </section>
 

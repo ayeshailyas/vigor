@@ -6,6 +6,7 @@ import ErrorMessage from "../../components/ErrorMessage";
 import Input from "../../components/Input";
 import { useAuth } from "../../context/auth";
 import { validateEmail } from "../../utils/validation";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 // Accounts from database/scripts/seed.sql. Only offered while developing, so
 // the deployed site never shows them.
@@ -26,6 +27,7 @@ function loginError(error) {
 
 // GuestOnly redirects once login() succeeds.
 export default function Login() {
+  usePageTitle("Log in");
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
@@ -75,7 +77,7 @@ export default function Login() {
         </form>
         <p className="mt-6 border-t border-border pt-5 text-sm text-muted">
           First time using Vigor?{" "}
-          <Link to="/register" state={state} className="font-semibold text-primary underline">Create an account</Link>
+          <Link to="/register" state={state} className="font-semibold text-primary underline">Sign up for an account</Link>
         </p>
         <p className="mt-3 text-sm text-muted">
           Work for a city or parks department? Your manager or Vigor sets up your account.{" "}
