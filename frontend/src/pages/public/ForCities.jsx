@@ -91,7 +91,7 @@ export default function ForCities() {
           {failed && <div className="mt-8"><ErrorMessage message="Couldn't load the plans. You can still email us about pricing." /></div>}
           {!plans && !failed && <LoadingSpinner />}
           {plans && (
-            <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className={`mt-8 grid gap-6 md:grid-cols-2 ${plans.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
               {plans.map((plan) => (
                 <article key={plan.plan_id} className="flex flex-col rounded-xl border border-border bg-background p-6">
                   <h3 className="text-xl font-bold text-primary">{plan.plan_name}</h3>

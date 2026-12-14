@@ -18,7 +18,7 @@ MySQL schema, test data, queries, views, procedures for Vigor.
 | `views.sql`                                                                                   | 4 views                                                         |
 | `functions.sql`                                                                               | 2 functions, 2 procedures                                       |
 | `seed.sql`                                                                                    | Fictional development data (development only)                   |
-| `scripts/add_nyc_gyms.sql` | Adds the 10 New York City gyms to a database that has only the older seed data. Safe to run twice |
+| `scripts/add_nyc_gyms.sql` | Adds 10 of the New York City gyms to a database that has only the older seed data. Safe to run twice |
 | `queries.sql`                                                                                 | Reference SQL for the API                                       |
 | `normalization.md`, `api_database_mapping.md`, `hosting_setup.md`, `backup_recovery.md` | Design and operations notes                                     |
 | `.env.example`                                                                                | Placeholder settings for the backend                            |
@@ -33,9 +33,32 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 3. Check: `USE vigor; SHOW TABLES;` shows 15 tables, plus 4 views.
    Already have an older `vigor` database? See [Updating an existing database](#updating-an-existing-database).
 4. To start over with fresh seed data, see [Rebuilding your local database](#rebuilding-your-local-database).
-5. Seed logins use the password `VigorDev123!`: `maya.chen@example.com` and `ayesha.ilyas@gmail.com` (Members; Ayesha has the most activity), `priya.shah@rivermark.example` (manager, Rivermark), `luis.ortega@cedarhollow.example` (Staff, Cedar Hollow), `nina.brooks@nycfitness.example` (manager, New York City), `avery.quinn@vigor.example` (Admin). The New York City gyms are placed at real parks, but their equipment and activity are invented.
+5. Log in with one of the [demo accounts](#demo-data).
 
-Seed dates count back from the day you load them, so activity always looks recent. Seed data is not repeatable; on a populated database it fails on primary keys. Never load it into production. use it in local only
+## Demo data
+
+`seed.sql` fills an empty database with 80 gyms and about a year of activity. Dates count back from the day you load it, so it always looks current. It can't be loaded twice; see [Rebuilding your local database](#rebuilding-your-local-database).
+
+The gyms in New York City, Los Angeles, Chicago, and San Francisco are placed at real parks, but their names, equipment, staff, and activity are invented. Those cities aren't customers.
+
+**Never load it into production.** Every account, including the admins, has the same public password: `VigorDev123!`.
+
+| City | Shows | Log in as |
+|---|---|---|
+| New York City | 34 gyms, a year of requests, and a plan upgrade | `nina.brooks@nycfitness.example` (manager), `marcus.bell@nycfitness.example` (staff) |
+| Los Angeles | A refunded payment | `diego.morales@lafitness.example` (manager) |
+| Chicago | Close to its plan's gym limit | `denise.walker@chicagofitness.example` (manager) |
+| San Francisco | One gym place left, and an upgrade from Starter | `kenji.tanaka@sffitness.example` (manager) |
+| Rivermark | An overdue payment | `priya.shah@rivermark.example` (manager) |
+| Cedar Hollow | An expired subscription | `helen.frost@cedarhollow.example` (manager), `luis.ortega@cedarhollow.example` (staff, locked out) |
+| Brightwater | A subscription suspended for late payment | `grace.miller@brightwater.example` (manager) |
+| Seattle, Portland, Northfield | Three stages of onboarding | Log in as an admin |
+
+| Other accounts | |
+|---|---|
+| `avery.quinn@vigor.example` | Admin. Denver and Austin are waiting for an answer on the Onboarding page |
+| `ayesha.ilyas@gmail.com`, `maya.chen@example.com` | Members. Ayesha has the most activity |
+| `theo.grant@nycfitness.example` | Has to replace a temporary password first. It works for 6 days after loading |
 
 ## Rebuilding your local database
 
