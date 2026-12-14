@@ -19,7 +19,7 @@ export default function ChangePlan({ entity, current, plans, gyms, onSaved, onCa
       label="Change plan" submitLabel={chosen ? `Change to ${chosen.plan_name}` : "Choose a plan"} submitDisabled={!chosen}
       onSubmit={save} onCancel={onCancel} className="mt-6 border-t border-border pt-6"
     >
-      <fieldset className="grid gap-3 md:grid-cols-3">
+      <fieldset className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <legend className="mb-3 font-semibold">Choose a plan</legend>
         {plans.filter((plan) => plan.is_active).map((plan) => {
           const isCurrent = plan.plan_name === current.plan_name;

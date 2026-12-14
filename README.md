@@ -20,7 +20,7 @@ Vigor helps people find free public outdoor gyms near them, see what equipment e
 
 ## Running the app
 
-1. Set up a local MySQL database. Run`schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, and `seed.sql`in order from `databases/scripts`. Create a database user for the app server and take note of the connection details (host, port, username, password). See `database/README.md` for details.
+1. Set up a local MySQL database. Run`schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, and `demo-seed.sql` in order from `databases/scripts`. Create a database user for the app server and take note of the connection details (host, port, username, password). See `database/README.md` for details.
 2. Run the backend server. See `backend/README.md` for details.
 3. Run the frontend server. See `frontend/README.md` for details.
 4. Access the app locally at `http://localhost:5173/`

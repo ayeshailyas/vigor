@@ -8,13 +8,15 @@ import { useAuth } from "../../context/auth";
 import { validateEmail } from "../../utils/validation";
 import { usePageTitle } from "../../utils/usePageTitle";
 
-// Accounts from database/scripts/seed.sql. Only offered while developing, so
+// Accounts from database/scripts/demo-seed.sql. Only offered while developing, so
 // the deployed site never shows them.
 const seedAccounts = import.meta.env.DEV ? {
   password: "VigorDev123!",
   users: [
     { label: "Admin", email: "avery.quinn@vigor.example" },
-    { label: "City manager, Rivermark", email: "priya.shah@rivermark.example" },
+    { label: "Manager, New York City", email: "nina.brooks@nycfitness.example" },
+    { label: "Staff, New York City", email: "marcus.bell@nycfitness.example" },
+    { label: "Manager, Rivermark (overdue payment)", email: "priya.shah@rivermark.example" },
     { label: "Staff, Cedar Hollow (inactive subscription)", email: "luis.ortega@cedarhollow.example" },
     { label: "Member", email: "maya.chen@example.com" },
   ],
