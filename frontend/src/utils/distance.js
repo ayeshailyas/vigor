@@ -20,13 +20,6 @@ export function formatDistance(miles) {
   return `${Math.round(miles).toLocaleString()} mi`;
 }
 
-// Returns the gyms closest-first, each with a `distance` in miles.
-export function sortByDistance(gyms, coords) {
-  return gyms
-    .map((gym) => ({ ...gym, distance: distanceInMiles(coords, gym) }))
-    .sort((a, b) => a.distance - b.distance);
-}
-
 // Some gyms don't have a position yet.
 export function hasCoordinates(gym) {
   return [[gym.latitude, 90], [gym.longitude, 180]].every(([value, limit]) => (

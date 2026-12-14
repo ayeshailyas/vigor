@@ -574,3 +574,14 @@ FROM OutdoorGyms g
 LEFT JOIN Checkins c ON c.gym_id = g.gym_id
 WHERE g.gym_id = ?
 GROUP BY g.gym_id;
+
+-- Active gyms with the most check-ins this month.
+-- Params: limit
+SELECT g.gym_id, g.gym_name, COUNT(*) AS checkins
+FROM Checkins c
+JOIN OutdoorGyms g ON g.gym_id = c.gym_id
+WHERE g.is_active = TRUE
+  AND c.checked_in_at >= CURDATE() - INTERVAL DAYOFMONTH(CURDATE()) - 1 DAY
+GROUP BY g.gym_id, g.gym_name
+ORDER BY checkins DESC, g.gym_name
+LIMIT ?;

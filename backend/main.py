@@ -2,7 +2,7 @@ import os
 import math
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
 from auth import (
@@ -1073,6 +1073,46 @@ def list_entity_gyms(
             cursor.close()
         if conn:
             conn.close()
+
+@app.get("/api/stats")
+def get_stats():
+    """Totals for the home page."""
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT (SELECT COUNT(*) FROM OutdoorGyms WHERE is_active = TRUE) AS gyms,
+                   (SELECT COUNT(DISTINCT entity_id) FROM OutdoorGyms WHERE is_active = TRUE) AS municipalities,
+                   (SELECT COUNT(*) FROM MaintenanceRequests WHERE request_status = 'Resolved') AS repairs
+            """
+        )
+        return cursor.fetchone()
+
+# Has to stay above /api/gyms/{gym_id}, which would take "favorites" as an ID.
+@app.get("/api/gyms/favorites")
+def list_favorite_gyms(limit: int = Query(3, ge=1, le=20)):
+    """The gyms with the most check-ins so far this month (UTC), leaving out those with none."""
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
+                   g.latitude, g.longitude, g.accessibility_info, g.image_url,
+                   r.average_rating, r.total_reviews, c.checkins,
+                   (SELECT COUNT(*) FROM EquipmentInventory i WHERE i.gym_id = g.gym_id) AS equipment_types
+            FROM (
+                SELECT gym_id, COUNT(*) AS checkins
+                FROM Checkins
+                WHERE checked_in_at >= CURDATE() - INTERVAL DAYOFMONTH(CURDATE()) - 1 DAY
+                GROUP BY gym_id
+            ) c
+            JOIN OutdoorGyms g ON g.gym_id = c.gym_id
+            JOIN vw_gym_ratings_summary r ON r.gym_id = g.gym_id
+            WHERE g.is_active = TRUE
+            ORDER BY c.checkins DESC, r.average_rating DESC, g.gym_name
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        return cursor.fetchall()
 
 @app.get("/api/gyms/{gym_id}")
 def get_gym(gym_id: int):
