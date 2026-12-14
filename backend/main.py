@@ -1126,12 +1126,12 @@ def list_entity_gyms(
 
 @app.get("/api/stats")
 def get_stats():
-    """Totals for the home page."""
+    """Totals for the home page. Municipalities are those with an active subscription, at most one each."""
     with transaction() as cursor:
         cursor.execute(
             """
             SELECT (SELECT COUNT(*) FROM OutdoorGyms WHERE is_active = TRUE) AS gyms,
-                   (SELECT COUNT(DISTINCT entity_id) FROM OutdoorGyms WHERE is_active = TRUE) AS municipalities,
+                   (SELECT COUNT(*) FROM MunicipalSubscriptions WHERE subscription_status = 'Active') AS municipalities,
                    (SELECT COUNT(*) FROM MaintenanceRequests WHERE request_status = 'Resolved') AS repairs
             """
         )
