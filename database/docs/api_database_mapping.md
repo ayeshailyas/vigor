@@ -71,6 +71,8 @@ Roles: G = guest, M = member, S = staff (own municipality), A = admin. A manager
 | POST /api/gyms/:gym_id/checkins (bonus)                     | M                           | OutdoorGyms, Checkins                     | SELECT, INSERT                                        | user_id, gym_id                                                       | 9     |
 | GET /api/users/me/checkins (bonus)                          | M                           | Checkins, OutdoorGyms                     | JOIN                                                  | user_id                                                               | 9     |
 | GET /api/gyms/:gym_id/checkins (bonus)                      | S (own), A                  | Checkins                                  | SELECT                                                | gym_id                                                                | 9     |
+| GET /api/gyms/favorites (bonus)                             | G                           | Checkins, OutdoorGyms, EquipmentInventory | JOIN, COUNT, GROUP BY gym                             | limit                                                                 | 9     |
+| GET /api/stats (bonus)                                      | G                           | OutdoorGyms, MunicipalSubscriptions, MaintenanceRequests | SELECT COUNT(*)                                       |                                                                       | 9     |
 
 ## Quick Adjustments
 

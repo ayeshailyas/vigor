@@ -15,6 +15,7 @@ import { api } from "../../services/api";
 import { distanceInMiles, hasCoordinates } from "../../utils/distance";
 import { getPlace, resetPlace, savePlace } from "../../utils/explorePlace";
 import { DISTANCES, RATINGS, distanceLabel, ratingLabel } from "../../utils/gymFilters";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const FILTERS = ["search", "equipment", "rating", "within"];
 const views = [
@@ -266,6 +267,7 @@ function ExploreGyms({ visit }) {
 // Each time the page is opened, from the menu or a link, it starts fresh.
 // Changing filters replaces the URL but carries the visit along.
 export default function Gyms() {
+  usePageTitle("Explore gyms");
   const { key, state } = useLocation();
   const visit = state?.visit ?? key;
   return <ExploreGyms key={visit} visit={visit} />;

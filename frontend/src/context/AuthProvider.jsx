@@ -9,18 +9,18 @@ const UNAVAILABLE_NOTICE = "We couldn't restore your session. Refresh the page t
 const LOGOUT_NOTICE = "You're logged out on this page, but we couldn't reach Vigor to finish. We'll try again the next time you open Vigor in this browser.";
 
 function signedOut(extra) {
-  return { status: "anonymous", account: null, notice: "", loggedOut: false, ...extra };
+  return { status: "anonymous", account: null, notice: "", loggedOutTo: "", ...extra };
 }
 
 function signedIn(account, temporaryPassword = "") {
-  return { status: "authenticated", account, notice: "", loggedOut: false, temporaryPassword };
+  return { status: "authenticated", account, notice: "", loggedOutTo: "", temporaryPassword };
 }
 
 export default function AuthProvider({ children }) {
   const [session, setSession] = useState(() => (
     hasSession() ? { ...signedOut(), status: "loading" } : signedOut()
   ));
-  const { status, account: user, notice, loggedOut, temporaryPassword } = session;
+  const { status, account: user, notice, loggedOutTo, temporaryPassword } = session;
 
   const expireSession = useCallback(() => {
     endSession();
@@ -87,10 +87,11 @@ export default function AuthProvider({ children }) {
     setSession(signedIn(await authService.updateProfile(details)));
   }
 
-  // Sign out here right away, then have the backend end the session.
-  function logout() {
+  // Sign out here right away, then have the backend end the session. `to` is
+  // where they go if the page they're on needs an account.
+  function logout({ to = "/login" } = {}) {
     endSession();
-    setSession(signedOut({ loggedOut: true }));
+    setSession(signedOut({ loggedOutTo: to }));
     authService.logout().catch(() => {
       if (!hasSession()) setSession((current) => ({ ...current, notice: LOGOUT_NOTICE }));
     });
@@ -102,7 +103,7 @@ export default function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, status, notice, loggedOut, temporaryPassword, register, login, changePassword, updateProfile, logout, dismissNotice }}
+      value={{ user, status, notice, loggedOutTo, temporaryPassword, register, login, changePassword, updateProfile, logout, dismissNotice }}
     >
       {children}
     </AuthContext.Provider>

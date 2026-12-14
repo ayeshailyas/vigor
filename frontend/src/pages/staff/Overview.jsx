@@ -23,7 +23,7 @@ export default function Overview() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={`Hi, ${user.first_name}`} description={entity.entity_name} />
+      <PageHeader title={`Hi, ${user.first_name}`} tabTitle="Overview" description={entity.entity_name} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="New reports" value={countOf("Pending")} note="Waiting to be picked up" to="/staff/maintenance" />

@@ -16,7 +16,8 @@ export default function StaffLayout() {
   const { user } = useAuth();
   return (
     <DashboardLayout
-      title="Employee dashboard" links={user.is_manager ? managerLinks : links}
+      title={user.is_manager ? "Manager dashboard" : "Staff dashboard"}
+      groups={[{ links: user.is_manager ? managerLinks : links }]}
       load={loadStaffData} LockedDialog={InactiveSubscriptionDialog}
       lockedTo={user.is_manager ? "/staff/subscription" : undefined}
     />

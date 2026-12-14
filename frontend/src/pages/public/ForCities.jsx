@@ -10,6 +10,7 @@ import { siteInfo } from "../../data/siteInfo";
 import { api } from "../../services/api";
 import { formatMoney } from "../../utils/format";
 import { gymLimit } from "../../utils/plans";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const benefits = [
   { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your employees track each repair until it's done." },
@@ -38,6 +39,7 @@ function RequestDialog({ plan, onSent, onClose }) {
 }
 
 export default function ForCities() {
+  usePageTitle("For cities");
   const [plans, setPlans] = useState(null);
   const [failed, setFailed] = useState(false);
   const [requesting, setRequesting] = useState(null);

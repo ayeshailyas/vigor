@@ -8,6 +8,7 @@ import LoadingSpinner from "../../components/LoadingSpinner";
 import { useAuth } from "../../context/auth";
 import { api } from "../../services/api";
 import { loginState } from "../../utils/authRedirect";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const linkButton = "block rounded-lg px-5 py-3 text-center font-medium";
 
@@ -21,6 +22,7 @@ export default function CheckIn() {
   const [busy, setBusy] = useState(false);
   // { done: true }, { done: true, earlier: true }, or { error }
   const [result, setResult] = useState({});
+  usePageTitle(gym ? `Check in at ${gym.gym_name}` : "Check in");
 
   useEffect(() => {
     const controller = new AbortController();

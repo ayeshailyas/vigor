@@ -15,7 +15,7 @@ export default function InactiveSubscriptionDialog({ data }) {
   return (
     <Dialog title="Subscription inactive" onClose={close}>
       <p>
-        {data.entity.entity_name}'s Vigor subscription is currently inactive, so the employee dashboard is closed.
+        {data.entity.entity_name}'s Vigor subscription is currently inactive, so your dashboard is closed.
       </p>
       <p className="mt-3">
         {user.is_manager

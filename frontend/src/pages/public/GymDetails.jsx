@@ -8,6 +8,7 @@ import GymInfo from "../../components/gym-page/GymInfo";
 import GymRequests from "../../components/gym-page/GymRequests";
 import GymReviews from "../../components/gym-page/GymReviews";
 import { api } from "../../services/api";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 function Gym({ id, passedGym }) {
   // Shows the gym passed from Explore Gyms right away, then the full details.
@@ -46,7 +47,10 @@ function Gym({ id, passedGym }) {
     return () => controller.abort();
   }, [loadGym, loadRequests]);
 
-  if (gymError?.status === 404 || gymError?.status === 422) {
+  const notFound = gymError?.status === 404 || gymError?.status === 422;
+  usePageTitle(notFound ? "Gym not found" : gym?.gym_name ?? "Gym");
+
+  if (notFound) {
     return (
       <>
         <h1 className="mt-4 text-3xl font-bold text-primary">Gym not found</h1>

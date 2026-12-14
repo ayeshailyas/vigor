@@ -8,6 +8,7 @@ import FormDialog from "../../components/dashboard/FormDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
 import { useAuth } from "../../context/auth";
 import { api } from "../../services/api";
+import { formatMonth } from "../../utils/format";
 import { validateEmail } from "../../utils/validation";
 
 const validators = {
@@ -75,12 +76,13 @@ export default function Settings() {
 
   async function deactivate() {
     await api.delete("/api/users/me");
-    logout();
+    // Not the login page, because this account no longer opens.
+    logout({ to: "/" });
   }
 
   return (
     <div className="max-w-2xl">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" description={`You joined Vigor in ${formatMonth(user.created_at)}.`} />
       <div className="grid gap-4">
         <Card>
           <h2 className="mb-4 text-xl font-bold text-primary">Your details</h2>

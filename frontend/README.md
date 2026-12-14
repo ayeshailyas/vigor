@@ -24,9 +24,9 @@ These accounts come from `database/scripts/seed.sql` and all use the password `V
 | `avery.quinn@vigor.example`       | Admin                   | `/admin` |
 | `priya.shah@rivermark.example`    | City manager (Rivermark) | `/staff` |
 | `luis.ortega@cedarhollow.example` | Employee (Cedar Hollow, whose subscription has expired) | `/staff/subscription` |
-| `maya.chen@example.com`           | Member                  | The page they came from, or `/gyms` |
+| `maya.chen@example.com`           | Member                  | The gym page they came from, `/account` from Home, or `/gyms` |
 
-You can also create a member account at `/register`. See [docs/authentication.md](docs/authentication.md) for how auth works.
+You can also create a member account at `/register`. See [docs/authentication.md](docs/authentication.md) for how auth works, and [docs/navigation.md](docs/navigation.md) for what each kind of user sees.
 
 See [docs/account-pages.md](docs/account-pages.md) for the member account pages and QR check-in.
 

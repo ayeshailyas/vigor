@@ -7,6 +7,7 @@ import Input from "../../components/Input";
 import PasswordChecklist from "../../components/PasswordChecklist";
 import { useAuth } from "../../context/auth";
 import { validateEmail, validateNewPassword } from "../../utils/validation";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const CHECKLIST_ID = "password-requirements";
 
@@ -19,6 +20,7 @@ const validators = {
 
 // GuestOnly redirects once register() succeeds.
 export default function Register() {
+  usePageTitle("Sign up");
   const [values, setValues] = useState({ first_name: "", last_name: "", email: "", password: "" });
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
