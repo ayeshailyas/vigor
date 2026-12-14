@@ -1,7 +1,5 @@
 import { isoDate, parseDate } from "./format";
 
-const WEEKS_SHOWN = 53;
-
 function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
@@ -21,12 +19,17 @@ export function groupByDay(checkins) {
   return days;
 }
 
-// The last year as weeks of days, oldest first. Days after today are left out.
+// The year up to today, oldest first, split into weeks that start on Sunday.
+// The first and last weeks only have the days inside that year.
 export function calendarWeeks(today = new Date()) {
-  const first = addDays(weekStart(today), -7 * (WEEKS_SHOWN - 1));
-  return Array.from({ length: WEEKS_SHOWN }, (_, week) => (
-    Array.from({ length: 7 }, (_, day) => addDays(first, week * 7 + day)).filter((date) => date <= today)
-  ));
+  const weeks = [];
+  let date = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1);
+  while (date <= today) {
+    if (!weeks.length || date.getDay() === 0) weeks.push([]);
+    weeks.at(-1).push(date);
+    date = addDays(date, 1);
+  }
+  return weeks;
 }
 
 // Weeks in a row with a check-in. This week only counts once it has one, so an
