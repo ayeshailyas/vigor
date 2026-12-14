@@ -20,6 +20,7 @@ import Onboarding from "./pages/admin/Onboarding";
 import Billing from "./pages/admin/Billing";
 import Plans from "./pages/admin/Plans";
 import Municipalities from "./pages/admin/Municipalities";
+import Municipality from "./pages/admin/Municipality";
 import CheckinInstallation from "./pages/admin/CheckinInstallation";
 import Admins from "./pages/admin/Admins";
 
@@ -87,6 +88,7 @@ function App() {
                   <Route index element={<Dashboard />} />
                   <Route path="onboarding" element={<Onboarding />} />
                   <Route path="municipalities" element={<Municipalities />} />
+                  <Route path="municipalities/:id" element={<Municipality />} />
                   <Route path="billing" element={<Billing />} />
                   <Route path="check-in" element={<CheckinInstallation />} />
                   <Route path="admins" element={<Admins />} />

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Button from "../Button";
 import Dialog from "./Dialog";
+import { errorMessage } from "../../utils/errors";
 
 // A modal form, also used for confirmations. onSubmit gets the form's fields as
 // an object; the dialog closes when it succeeds and shows the error if it throws.
@@ -19,7 +20,7 @@ export default function FormDialog({ title, submitLabel, danger = false, submitD
       await onSubmit(fields);
       onClose();
     } catch (failure) {
-      setError(failure.status ? failure.message : "Couldn't reach the server. Try again in a moment.");
+      setError(errorMessage(failure));
       setBusy(false);
     }
   }

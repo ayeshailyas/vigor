@@ -53,7 +53,7 @@ All paths are inside `frontend/src/`.
 | `components/RequireRole.jsx` | Limits routes to one role, or to anyone signed in |
 | `components/RequireOwnPassword.jsx` | Sends people with a temporary password to `/choose-password` |
 | `components/PasswordForm.jsx` | The password form used by both pages |
-| `components/dashboard/AccountManager.jsx` | Lists accounts, with adding, resetting passwords, and deactivating |
+| `components/dashboard/AccountManager.jsx` | Lists accounts, with adding on the page. **Manage** opens `AccountActions` under an account, to reset its password, change whether it's a manager, or deactivate it |
 | `pages/admin/Onboarding.jsx` | Also creates a new city's first manager and resets their temporary password |
 | `components/dashboard/TemporaryPasswordDialog.jsx` | Shows a new temporary password once |
 | `components/GuestOnly.jsx` | Wraps `/`, `/login`, and `/register`, and redirects signed-in users |
@@ -133,7 +133,7 @@ Only members can register. Everyone else gets an account from someone who is all
 |---|---|
 | First admin | `python create_admin.py`, run once from `backend/` |
 | Other admins | Any admin, at `/admin/admins` |
-| Managers and staff | Admins for any city, at `/admin/municipalities`. Managers for their own city, at `/staff/team` |
+| Managers and staff | Admins for any city, on its page at `/admin/municipalities/:id`. Managers for their own city, at `/staff/team` |
 
 A manager is a `Staff` account with `is_manager` set. Managers can't see other cities' accounts or create admins. Nobody can deactivate, reset, or demote themselves, so the last admin can't be removed.
 
@@ -263,5 +263,5 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **An idle page doesn't notice that its session ended** until it makes a request that needs login.
 - **There's no "Forgot password?" link.** It needs an email service. Until then, an admin or manager resets passwords for staff. Members have no page for this, but an admin can call the reset endpoint.
 - **Deactivated accounts can't be reactivated** from the app, and their email can't be used for a new account.
-- **Suspending a subscription only blocks staff on screen.** The backend still accepts their requests.
+- **An expired or cancelled subscription only blocks staff on screen.** The backend still accepts their requests.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.

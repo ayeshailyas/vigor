@@ -29,7 +29,8 @@ INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_na
 (4, 2, 'luis.ortega@cedarhollow.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Luis', 'Ortega', 'Staff', FALSE, TRUE, '2025-06-11 14:30:00'),
 (5, NULL, 'avery.quinn@vigor.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Avery', 'Quinn', 'Admin', FALSE, TRUE, '2025-01-06 13:00:00'),
 (6, NULL, 'ayesha.ilyas@gmail.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Ayesha', 'Ilyas', 'Member', FALSE, TRUE, @today - INTERVAL 340 DAY),
-(7, 4, 'nina.brooks@nycfitness.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Nina', 'Brooks', 'Staff', TRUE, TRUE, '2025-08-04 14:00:00');
+(7, 4, 'nina.brooks@nycfitness.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Nina', 'Brooks', 'Staff', TRUE, TRUE, '2025-08-04 14:00:00'),
+(8, 3, 'erin.walsh@northfield.example', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Erin', 'Walsh', 'Staff', TRUE, TRUE, @today - INTERVAL 2 DAY);
 
 INSERT INTO OutdoorGyms (gym_id, entity_id, gym_name, address, latitude, longitude, accessibility_info, image_url, is_active) VALUES
 (1, 1, 'Riverside Pull-up Park', '12 River Walk, Rivermark', 45.508100, -73.554000, 'Paved approach and a wide entrance.', 'https://images.example.com/vigor/riverside.jpg', TRUE),
@@ -171,18 +172,33 @@ INSERT INTO MaintenanceUpdates (update_id, request_id, user_id, previous_status,
 (21, 7, 1, 'In Progress', 'In Progress', 'Still peeling, mostly on the left bar.', @today - INTERVAL 6 DAY + INTERVAL 17 HOUR),
 (22, 20, 2, 'Pending', 'Pending', 'It spins even without much weight on it.', @today - INTERVAL 10 DAY + INTERVAL 16 HOUR);
 
+-- A city pays for a month at a time, and end_date is the last day it has paid for. Three have paid
+-- for 12 months. Cedar Hollow (2) ran out a week ago, so it's shown as Expired and its staff are locked
+-- out. Northfield (3) was just approved and hasn't made its first payment.
+SET @rivermark = @today + INTERVAL 10 DAY, @cedar_hollow = @today - INTERVAL 7 DAY, @nyc = @today + INTERVAL 20 DAY;
 INSERT INTO MunicipalSubscriptions (subscription_id, entity_id, plan_id, monthly_price, start_date, end_date, subscription_status) VALUES
-(1, 1, 2, 149.00, '2025-06-01', NULL, 'Active'),
-(2, 2, 1, 49.00, '2024-01-01', '2024-12-31', 'Expired'),
-(3, 4, 4, 399.00, '2025-08-01', NULL, 'Active');
+(1, 1, 2, 149.00, @rivermark + INTERVAL 1 DAY - INTERVAL 12 MONTH, @rivermark, 'Active'),
+(2, 2, 1, 49.00, @cedar_hollow + INTERVAL 1 DAY - INTERVAL 12 MONTH, @cedar_hollow, 'Active'),
+(3, 4, 4, 399.00, @nyc + INTERVAL 1 DAY - INTERVAL 12 MONTH, @nyc, 'Active'),
+(4, 3, 1, 49.00, @today - INTERVAL 2 DAY, NULL, 'Pending');
 
-INSERT INTO Payments (payment_id, subscription_id, amount, currency, payment_date, payment_status, transaction_reference, billing_period_start, billing_period_end) VALUES
-(1, 1, 149.00, 'USD', '2025-06-01 14:05:00', 'Successful', 'VIG-1001', '2025-06-01', '2025-06-30'),
-(2, 1, 149.00, 'USD', '2025-07-01 14:02:00', 'Successful', 'VIG-1002', '2025-07-01', '2025-07-31'),
-(3, 1, 149.00, 'USD', NULL, 'Pending', NULL, '2025-08-01', '2025-08-31'),
-(4, 2, 49.00, 'USD', '2024-11-02 16:40:00', 'Failed', 'VIG-2001', '2024-11-01', '2024-11-30'),
-(5, 3, 399.00, 'USD', '2025-08-01 15:10:00', 'Successful', 'VIG-3001', '2025-08-01', '2025-08-31'),
-(6, 3, 399.00, 'USD', '2025-09-01 15:12:00', 'Successful', 'VIG-3002', '2025-09-01', '2025-09-30');
+-- The paid invoices, counting months back from the last one. Each was paid on its first day.
+INSERT INTO Payments (subscription_id, amount, payment_date, payment_status, transaction_reference, billing_period_start, billing_period_end)
+WITH RECURSIVE months (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM months WHERE n < 12)
+SELECT subscription_id, monthly_price, end_date + INTERVAL 1 DAY - INTERVAL n MONTH, 'Successful',
+       CONCAT('VIG-', subscription_id, '-', DATE_FORMAT(end_date + INTERVAL 1 DAY - INTERVAL n MONTH, '%Y%m')),
+       end_date + INTERVAL 1 DAY - INTERVAL n MONTH,
+       end_date + INTERVAL 1 DAY - INTERVAL n - 1 MONTH - INTERVAL 1 DAY
+FROM MunicipalSubscriptions
+JOIN months
+WHERE end_date IS NOT NULL
+ORDER BY n DESC, subscription_id;
+
+-- Each one's next invoice, for the month after its paid time. A first invoice has no dates yet,
+-- because its month starts on the day it's paid.
+INSERT INTO Payments (subscription_id, amount, payment_status, billing_period_start, billing_period_end)
+SELECT subscription_id, monthly_price, 'Pending', end_date + INTERVAL 1 DAY, end_date + INTERVAL 1 MONTH
+FROM MunicipalSubscriptions;
 
 -- Times are in UTC. Ayesha (6) has the fullest history, including days with several visits.
 INSERT INTO Checkins (user_id, gym_id, checked_in_at) VALUES

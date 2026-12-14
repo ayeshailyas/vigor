@@ -17,21 +17,22 @@ export default function GymQrDialog({ gym, onClose }) {
   }
 
   return (
-    <Dialog title={`Check-in code for ${gym.gym_name}`} onClose={onClose}>
-      <p className="text-sm text-muted">
-        Print this and post it at the gym. Members scan it with their phone's camera to check in.
-      </p>
-      {/* Drawn large so it prints sharply. */}
-      <QRCodeCanvas
-        ref={canvas} value={url} size={1024} marginSize={4} level="M"
-        title={`Check-in QR code for ${gym.gym_name}`}
-        className="mx-auto my-2" style={{ width: "100%", maxWidth: "16rem", height: "auto" }}
-      />
-      <p className="text-center text-xs text-muted wrap-anywhere">{url}</p>
-      <div className="mt-4 flex justify-end gap-3">
-        <Button variant="outline" onClick={onClose}>Close</Button>
-        <Button onClick={download}>Download image</Button>
+    <Dialog title="Check-in code" onClose={onClose}>
+      <div className="text-center">
+        <p className="font-semibold wrap-anywhere">{gym.gym_name}</p>
+        <p className="text-sm text-muted wrap-anywhere">{gym.address}</p>
+        {/* Drawn large so it prints sharply. The image includes the white edge that scanners need. */}
+        <div className="mx-auto mt-4 w-full max-w-64 overflow-hidden rounded-xl border border-border">
+          <QRCodeCanvas
+            ref={canvas} value={url} size={1024} marginSize={4} level="M"
+            title={`Check-in QR code for ${gym.gym_name}`}
+            style={{ display: "block", width: "100%", height: "auto" }}
+          />
+        </div>
+        <p className="mt-2 text-xs text-muted wrap-anywhere">{url}</p>
+        <p className="mt-4 text-sm text-balance">Print it and post it at the gym. Members scan it with their phone's camera to check in.</p>
       </div>
+      <Button onClick={download} className="mt-5 w-full">Download image</Button>
     </Dialog>
   );
 }

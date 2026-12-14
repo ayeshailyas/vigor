@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { currentSubscription } from "../utils/billing";
 
 // The backend has a small database connection pool, so per-item requests go
 // out a few at a time.
@@ -10,13 +11,6 @@ async function forEachItem(items, load) {
     results.push(...await Promise.all(items.slice(i, i + BATCH_SIZE).map(load)));
   }
   return results;
-}
-
-// The subscription that matters today: one Active at most, else one waiting on something.
-function currentSubscription(subscriptions) {
-  return ["Active", "Suspended", "Pending"]
-    .map((status) => subscriptions.find((item) => item.subscription_status === status))
-    .find(Boolean) ?? null;
 }
 
 export async function loadAdminData() {
@@ -55,8 +49,6 @@ export async function loadAdminData() {
       ...payment,
       entity_id: subscription?.entity_id,
       entity_name: subscription?.entity_name ?? "Inactive municipality",
-      plan_name: subscription?.plan_name ?? "—",
-      subscription_status: subscription?.subscription_status,
     };
   });
 
@@ -70,7 +62,7 @@ export async function loadAdminData() {
   };
 }
 
-// What all staff see. Without an active subscription it's only `locked`.
+// What all staff see. Once the paid time has run out it's only `locked`.
 // This is only on screen: the backend still accepts their requests.
 export async function loadStaffData(entityId) {
   const base = `/api/municipal-entities/${entityId}`;

@@ -43,30 +43,34 @@ export default function GymForm({ entity, gym, gyms = [], onSaved, onCancel }) {
       label={gym ? `Edit ${gym.gym_name}` : "Add a gym"}
       submitLabel={gym ? "Save changes" : "Add gym"} onSubmit={save} onCancel={onCancel}
     >
-      <Input label="Name" name="gym_name" defaultValue={gym?.gym_name} maxLength={150} required />
-      <Input label="Address" name="address" defaultValue={gym?.address} maxLength={255} required />
-      <div className="grid gap-2">
-        <p className="text-sm font-medium">Location</p>
-        <p className="text-sm text-muted">Click the map where the gym is, or type its coordinates.</p>
-        <LocationPicker
-          position={toPosition(latitude, longitude)}
-          near={neighbour && [Number(neighbour.latitude), Number(neighbour.longitude)]} onPick={pick}
-        />
-        <div className="grid grid-cols-2 gap-4">
-          <Input
-            label="Latitude" type="number" min="-90" max="90" step="any" required
-            value={latitude} onChange={(event) => setLatitude(event.target.value)}
-          />
-          <Input
-            label="Longitude" type="number" min="-180" max="180" step="any" required
-            value={longitude} onChange={(event) => setLongitude(event.target.value)}
+      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+        <div className="grid content-start gap-4">
+          <Input label="Name" name="gym_name" defaultValue={gym?.gym_name} maxLength={150} required />
+          <Input label="Address" name="address" defaultValue={gym?.address} maxLength={255} required />
+          <TextArea
+            label="Accessibility (optional)" name="accessibility_info" defaultValue={gym?.accessibility_info ?? ""}
+            maxLength={1000} placeholder="For example, paved approach and a wide entrance"
           />
         </div>
+        <div className="grid content-start gap-2">
+          <p className="text-sm font-medium">Location</p>
+          <p className="text-sm text-muted">Click the map where the gym is, or type its coordinates.</p>
+          <LocationPicker
+            position={toPosition(latitude, longitude)}
+            near={neighbour && [Number(neighbour.latitude), Number(neighbour.longitude)]} onPick={pick}
+          />
+          <div className="grid grid-cols-2 gap-4">
+            <Input
+              label="Latitude" type="number" min="-90" max="90" step="any" required
+              value={latitude} onChange={(event) => setLatitude(event.target.value)}
+            />
+            <Input
+              label="Longitude" type="number" min="-180" max="180" step="any" required
+              value={longitude} onChange={(event) => setLongitude(event.target.value)}
+            />
+          </div>
+        </div>
       </div>
-      <TextArea
-        label="Accessibility (optional)" name="accessibility_info" defaultValue={gym?.accessibility_info ?? ""}
-        maxLength={1000} placeholder="For example, paved approach and a wide entrance"
-      />
     </InlineForm>
   );
 }

@@ -1,140 +1,137 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
-import Card from "../../components/Card";
-import {
-  NewChargeDialog, NewSubscriptionDialog, PaymentDialog, SubscriptionStatusDialog,
-} from "../../components/dashboard/BillingDialogs";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import { UndoPaymentDialog } from "../../components/dashboard/BillingDialogs";
 import ExportButton from "../../components/dashboard/ExportButton";
+import ListSection from "../../components/dashboard/ListSection";
 import PageHeader from "../../components/dashboard/PageHeader";
-import PaymentTable from "../../components/dashboard/PaymentTable";
+import PaymentRow from "../../components/dashboard/PaymentRow";
 import RowAction from "../../components/dashboard/RowAction";
 import Select from "../../components/dashboard/Select";
 import StatCard from "../../components/dashboard/StatCard";
 import StatusBadge from "../../components/dashboard/StatusBadge";
-import Table from "../../components/dashboard/Table";
-import { formatDate, formatMoney, isOverdue } from "../../utils/format";
+import SubscriptionActions from "../../components/dashboard/SubscriptionActions";
+import { isDueSoon, isUnpaid, latestPaid, nextInvoice, paidUntil, shownSubscription } from "../../utils/billing";
+import { formatMoney } from "../../utils/format";
 import { paymentSheet, subscriptionSheet } from "../../utils/reports";
 
-const PAYMENT_STATUSES = ["Pending", "Successful", "Failed", "Refunded"];
-const isLive = (item) => ["Pending", "Active", "Suspended"].includes(item.subscription_status);
-const total = (payments) => payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+const PAYMENTS_SHOWN = 10;
+const statusOf = ({ subscription }) => subscription?.subscription_status;
+
+// The ones to chase come first: expired, then waiting to start, then by when their paid time ends.
+function urgency(row) {
+  const group = { Expired: 0, Pending: 1, Active: 2, Cancelled: 3 }[statusOf(row)] ?? 4;
+  return `${group} ${row.subscription?.end_date ?? ""} ${row.entity.entity_name}`;
+}
 
 export default function Billing() {
   const { data, reload } = useOutletContext();
   const { entities, payments, plans } = data;
-  const [entityId, setEntityId] = useState("All");
-  const [showEnded, setShowEnded] = useState(false);
-  const [paymentStatus, setPaymentStatus] = useState("All");
-  // The open dialog: { type: "subscribe" | "charge" | "status" | "payment", ... }
-  const [dialog, setDialog] = useState(null);
-  const close = () => setDialog(null);
+  const [params, setParams] = useSearchParams();
+  const [showAll, setShowAll] = useState(false);
+  // The payment being undone.
+  const [undoing, setUndoing] = useState(null);
+  // ?city= holds the chosen city, so other pages can link to it.
+  const entityId = entities.some((entity) => String(entity.entity_id) === params.get("city")) ? params.get("city") : "All";
+  const isShown = (item) => entityId === "All" || String(item.entity_id) === entityId;
 
-  const shown = entities.filter((entity) => entityId === "All" || String(entity.entity_id) === entityId);
-  const cityPayments = payments.filter((payment) => entityId === "All" || String(payment.entity_id) === entityId);
-  const unpaid = cityPayments.filter((payment) => payment.payment_status === "Pending");
-  const overdue = unpaid.filter(isOverdue);
-  const failed = cityPayments.filter((payment) => payment.payment_status === "Failed");
+  const rows = entities.filter(isShown).map((entity) => ({
+    entity, subscription: shownSubscription(entity), invoice: nextInvoice(entity.current, payments),
+  })).sort((a, b) => urgency(a).localeCompare(urgency(b)));
+  const paid = payments.filter((payment) => isShown(payment) && !isUnpaid(payment))
+    .sort((a, b) => (b.payment_date ?? "").localeCompare(a.payment_date ?? ""));
+  const undoable = new Set(
+    entities.filter(({ current }) => current && current.subscription_status !== "Cancelled")
+      .map(({ current }) => latestPaid(current, payments)?.payment_id),
+  );
 
-  const shownPayments = cityPayments.filter((payment) => paymentStatus === "All" || payment.payment_status === paymentStatus);
-
-  // One row per subscription, and one for each municipality without a live one.
-  const rows = shown.flatMap((entity) => [
-    ...(entity.subscriptions.some(isLive) ? [] : [{ entity, subscription: null }]),
-    ...entity.subscriptions
-      .filter((item) => showEnded || isLive(item))
-      .map((subscription) => ({ entity, subscription })),
-  ]);
-
-  function renderPaymentAction(payment) {
-    const open = (status) => setDialog({ type: "payment", payment, status });
-    if (payment.payment_status === "Refunded") return null;
-    if (payment.payment_status === "Successful") {
-      return <RowAction danger onClick={() => open("Refunded")}>Mark refunded</RowAction>;
-    }
-    return (
-      <>
-        <RowAction onClick={() => open("Successful")}>Mark paid</RowAction>
-        {payment.payment_status === "Pending" && <RowAction danger onClick={() => open("Failed")}>Mark failed</RowAction>}
-      </>
-    );
+  function stat(test) {
+    const matching = rows.filter((row) => row.invoice && test(row));
+    const total = matching.reduce((sum, { invoice }) => sum + Number(invoice.amount), 0);
+    return { value: formatMoney(total), note: `${matching.length} ${matching.length === 1 ? "city" : "cities"}` };
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Billing" description="Each municipality's subscription and its payments. Add a charge for each month.">
+    <div className="space-y-8">
+      <PageHeader title="Billing" description="Cities pay for a month at a time. Recording a payment adds a month and creates the next invoice.">
         <div className="flex flex-wrap items-center gap-4">
           <Select
-            inline label="Municipality" value={entityId} onChange={(event) => setEntityId(event.target.value)}
+            inline label="Municipality" value={entityId} onChange={(event) => setParams(event.target.value === "All" ? {} : { city: event.target.value }, { replace: true })}
             options={[
               { value: "All", label: "All" },
               ...entities.map((entity) => ({ value: String(entity.entity_id), label: entity.entity_name })),
             ]}
           />
-          {/* Exports what the filters on this page are showing. */}
-          <ExportButton name="billing" getSheets={() => [subscriptionSheet(rows), paymentSheet(shownPayments)]} />
+          {/* Exports every subscription and payment of the chosen city, including ended ones. */}
+          <ExportButton
+            name="billing"
+            getSheets={() => [
+              subscriptionSheet(entities.filter(isShown).flatMap((entity) => entity.subscriptions.map((subscription) => ({ entity, subscription })))),
+              paymentSheet(payments.filter(isShown)),
+            ]}
+          />
         </div>
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Unpaid" value={formatMoney(total(unpaid))} note={`${unpaid.length} ${unpaid.length === 1 ? "charge" : "charges"}`} />
-        <StatCard label="Overdue" value={formatMoney(total(overdue))} note="Unpaid after the billing period ended" />
-        <StatCard label="Failed" value={formatMoney(total(failed))} note="All time" />
+        <StatCard label="Expired" {...stat((row) => statusOf(row) === "Expired")} />
+        <StatCard label="Waiting for a first payment" {...stat((row) => statusOf(row) === "Pending")} />
+        <StatCard label="Due in the next 7 days" {...stat((row) => isDueSoon(row.subscription))} />
       </div>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-primary">Subscriptions</h2>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={showEnded} onChange={(event) => setShowEnded(event.target.checked)} className="h-4 w-4 accent-primary" />
-            Show ended
-          </label>
-        </div>
-        <Table headers={["Municipality", "Plan", "Price", "Status", "Started", "Ends", "Actions"]} empty="No municipalities yet.">
-          {rows.map(({ entity, subscription }) => (
-            <tr key={subscription ? `subscription-${subscription.subscription_id}` : `entity-${entity.entity_id}`}>
-              <td className="font-medium">{entity.entity_name}</td>
-              <td>{subscription?.plan_name ?? "—"}</td>
-              <td className="whitespace-nowrap">{subscription ? `${formatMoney(subscription.monthly_price)}/mo` : "—"}</td>
-              <td><StatusBadge status={subscription?.subscription_status ?? "Inactive"} /></td>
-              <td className="whitespace-nowrap">{formatDate(subscription?.start_date)}</td>
-              <td className="whitespace-nowrap">{formatDate(subscription?.end_date)}</td>
-              <td>
-                <div className="flex gap-4">
-                  {!subscription && (
-                    <RowAction onClick={() => setDialog({ type: "subscribe", entity })}>Add subscription</RowAction>
-                  )}
-                  {subscription && isLive(subscription) && (
-                    <>
-                      <RowAction onClick={() => setDialog({ type: "charge", subscription })}>Add charge</RowAction>
-                      <RowAction onClick={() => setDialog({ type: "status", subscription })}>Change status</RowAction>
-                    </>
-                  )}
-                </div>
-              </td>
-            </tr>
+      <ListSection title="Subscriptions" empty="No municipalities yet.">
+        {rows.map((row) => {
+          const { entity, subscription, invoice } = row;
+          return (
+            <li
+              key={entity.entity_id}
+              className="grid gap-x-6 gap-y-2 px-5 py-4 text-sm md:grid-cols-[minmax(0,4fr)_minmax(0,4fr)_7rem] md:items-center xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)_7rem_19rem]"
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h3 className="text-base font-semibold text-primary wrap-anywhere">
+                  <Link to={`/admin/municipalities/${entity.entity_id}`} className="underline-offset-4 hover:underline">{entity.entity_name}</Link>
+                </h3>
+                <StatusBadge status={isDueSoon(subscription) ? "Due soon" : statusOf(row) ?? "Inactive"} />
+              </div>
+              <div>
+                {subscription ? (
+                  <>
+                    <p>{subscription.plan_name} plan</p>
+                    <p className="text-muted">{paidUntil(subscription)}</p>
+                  </>
+                ) : <p className="text-muted">No subscription</p>}
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-2 md:block">
+                {invoice && (
+                  <>
+                    <p className="font-semibold">{formatMoney(invoice.amount, invoice.currency)}</p>
+                    <p className="text-muted">next payment</p>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 md:col-span-3 xl:col-span-1 xl:justify-end">
+                <SubscriptionActions entity={entity} payments={payments} plans={plans} reload={reload} />
+              </div>
+            </li>
+          );
+        })}
+      </ListSection>
+
+      <div>
+        <ListSection title="Payments received" count={paid.length} empty="No payments to show.">
+          {(showAll ? paid : paid.slice(0, PAYMENTS_SHOWN)).map((payment) => (
+            <PaymentRow key={payment.payment_id} payment={payment}>
+              {undoable.has(payment.payment_id) && (
+                <RowAction danger onClick={() => setUndoing(payment)} aria-label={`Undo ${payment.entity_name}'s payment`}>Undo</RowAction>
+              )}
+            </PaymentRow>
           ))}
-        </Table>
-      </Card>
+        </ListSection>
+        {!showAll && paid.length > PAYMENTS_SHOWN && (
+          <div className="mt-3"><RowAction onClick={() => setShowAll(true)}>Show all {paid.length}</RowAction></div>
+        )}
+      </div>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-primary">Payments</h2>
-          <Select
-            inline label="Status" value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}
-            options={[{ value: "All", label: "All statuses" }, ...PAYMENT_STATUSES]}
-          />
-        </div>
-        <PaymentTable payments={shownPayments} renderAction={renderPaymentAction} />
-      </Card>
-
-      {dialog?.type === "subscribe" && (
-        <NewSubscriptionDialog entity={dialog.entity} plans={plans.filter((plan) => plan.is_active)} onSaved={reload} onClose={close} />
-      )}
-      {dialog?.type === "charge" && <NewChargeDialog subscription={dialog.subscription} onSaved={reload} onClose={close} />}
-      {dialog?.type === "status" && <SubscriptionStatusDialog subscription={dialog.subscription} onSaved={reload} onClose={close} />}
-      {dialog?.type === "payment" && (
-        <PaymentDialog payment={dialog.payment} status={dialog.status} onSaved={reload} onClose={close} />
-      )}
+      {undoing && <UndoPaymentDialog payment={undoing} onSaved={reload} onClose={() => setUndoing(null)} />}
     </div>
   );
 }

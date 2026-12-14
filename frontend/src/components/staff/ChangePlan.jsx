@@ -4,7 +4,8 @@ import { api } from "../../services/api";
 import { formatMoney } from "../../utils/format";
 import { gymLimit } from "../../utils/plans";
 
-// Lets a manager move their city to another plan, starting today.
+// Lets a manager move their city to another plan. The new gym limit applies today, and the
+// new price from the next payment.
 export default function ChangePlan({ entity, current, plans, gyms, onSaved, onCancel }) {
   const [chosen, setChosen] = useState(null);
   const openGyms = gyms.filter((gym) => gym.is_active).length;
@@ -45,7 +46,7 @@ export default function ChangePlan({ entity, current, plans, gyms, onSaved, onCa
       </fieldset>
       {chosen && (
         <p role="status" className="text-sm">
-          This starts today. Your price goes from {formatMoney(current.monthly_price)} to {formatMoney(chosen.monthly_price)} a month. Charges already added don't change.
+          The new gym limit applies today. Your next payment will be {formatMoney(chosen.monthly_price)} instead of {formatMoney(current.monthly_price)}.
         </p>
       )}
     </InlineForm>

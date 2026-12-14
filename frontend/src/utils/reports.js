@@ -1,4 +1,4 @@
-import { isOverdue } from "./format";
+import { paymentStatus, shownSubscription } from "./billing";
 
 // The sheets in each Excel export, for downloadExcel in excel.js.
 
@@ -14,7 +14,7 @@ export function subscriptionSheet(rows) {
       { header: "Monthly price", value: ({ subscription }) => subscription?.monthly_price, type: "money" },
       { header: "Status", value: ({ subscription }) => subscription?.subscription_status ?? "Inactive" },
       { header: "Started", value: ({ subscription }) => subscription?.start_date, type: "date" },
-      { header: "Ends", value: ({ subscription }) => subscription?.end_date, type: "date" },
+      { header: "Paid until", value: ({ subscription }) => subscription?.end_date, type: "date" },
     ],
   };
 }
@@ -25,12 +25,11 @@ export function paymentSheet(payments) {
     rows: payments,
     columns: [
       municipality,
-      { header: "Plan", value: (row) => row.plan_name },
       { header: "Period start", value: (row) => row.billing_period_start, type: "date" },
       { header: "Period end", value: (row) => row.billing_period_end, type: "date" },
       { header: "Amount", value: (row) => row.amount, type: "money" },
       { header: "Currency", value: (row) => row.currency, width: 10 },
-      { header: "Status", value: (row) => (isOverdue(row) ? "Overdue" : row.payment_status) },
+      { header: "Status", value: paymentStatus },
       { header: "Paid on", value: (row) => row.payment_date, type: "date" },
       { header: "Reference", value: (row) => row.transaction_reference, width: 28 },
     ],
@@ -47,8 +46,9 @@ export function municipalitySheets(entities) {
         { header: "Contact email", value: (row) => row.contact_email, width: 32 },
         { header: "Contact phone", value: (row) => row.contact_phone },
         { header: "Address", value: (row) => row.address, width: 36 },
-        { header: "Plan", value: (row) => row.current?.plan_name },
-        { header: "Subscription", value: (row) => row.current?.subscription_status ?? "Inactive" },
+        { header: "Plan", value: (row) => shownSubscription(row)?.plan_name },
+        { header: "Subscription", value: (row) => shownSubscription(row)?.subscription_status ?? "None" },
+        { header: "Paid until", value: (row) => shownSubscription(row)?.end_date, type: "date" },
         { header: "Active gyms", value: (row) => row.gyms.filter((gym) => gym.is_active).length, type: "number" },
         { header: "Staff", value: (row) => row.staff.length, type: "number" },
       ],

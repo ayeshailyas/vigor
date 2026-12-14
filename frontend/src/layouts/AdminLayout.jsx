@@ -1,6 +1,7 @@
 import { Building2, ClipboardCheck, CreditCard, LayoutDashboard, QrCode, Tags, Users } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
 import { loadAdminData } from "../services/dashboardData";
+import { attentionCounts } from "../utils/attention";
 
 const groups = [
   { links: [{ to: "/admin", label: "Overview", icon: LayoutDashboard, end: true }] },
@@ -23,5 +24,5 @@ const groups = [
 ];
 
 export default function AdminLayout() {
-  return <DashboardLayout title="Admin dashboard" groups={groups} load={loadAdminData} />;
+  return <DashboardLayout title="Admin dashboard" groups={groups} load={loadAdminData} getCounts={attentionCounts} />;
 }

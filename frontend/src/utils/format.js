@@ -51,12 +51,6 @@ export function formatMoney(amount, currency = "USD") {
   return Number(amount).toLocaleString("en-US", { style: "currency", currency });
 }
 
-export function isOverdue(payment) {
-  return payment.payment_status === "Pending"
-    && Boolean(payment.billing_period_end)
-    && payment.billing_period_end < isoDate();
-}
-
 export function billingPeriod(payment) {
   if (!payment.billing_period_start) return "—";
   return `${formatDate(payment.billing_period_start)} – ${formatDate(payment.billing_period_end)}`;

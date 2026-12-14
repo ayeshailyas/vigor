@@ -47,13 +47,14 @@ The gyms in New York City, Los Angeles, Chicago, and San Francisco are placed at
 | City | Shows | Log in as |
 |---|---|---|
 | New York City | 34 gyms, a year of requests, and a plan upgrade | `nina.brooks@nycfitness.example` (manager), `marcus.bell@nycfitness.example` (staff) |
-| Los Angeles | A refunded payment | `diego.morales@lafitness.example` (manager) |
+| Los Angeles | 11 gyms and a year of payments | `diego.morales@lafitness.example` (manager) |
 | Chicago | Close to its plan's gym limit | `denise.walker@chicagofitness.example` (manager) |
 | San Francisco | One gym place left, and an upgrade from Starter | `kenji.tanaka@sffitness.example` (manager) |
-| Rivermark | An overdue payment | `priya.shah@rivermark.example` (manager) |
-| Cedar Hollow | An expired subscription | `helen.frost@cedarhollow.example` (manager), `luis.ortega@cedarhollow.example` (staff, locked out) |
-| Brightwater | A subscription suspended for late payment | `grace.miller@brightwater.example` (manager) |
-| Seattle, Portland, Northfield | Three stages of onboarding | Log in as an admin |
+| Rivermark | A payment due in 3 days | `priya.shah@rivermark.example` (manager) |
+| Cedar Hollow | An expired subscription, and gyms that don't take reports | `helen.frost@cedarhollow.example` (manager), `luis.ortega@cedarhollow.example` (staff, locked out) |
+| Brightwater | A cancelled subscription that stays open for 12 more days | `grace.miller@brightwater.example` (manager) |
+| Seattle, Portland | Waiting for their first payment | Log in as an admin |
+| Northfield | A subscription that ended, ready to start again | Log in as an admin |
 
 | Other accounts | |
 |---|---|
@@ -82,7 +83,7 @@ Afterwards, log in to the app again.
 
 ## Updating an existing database
 
-Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without `006_create_user_sessions.sql` and `007_add_account_management.sql`, and plans and adding gyms fail without `008_add_plan_gym_limits.sql`.
+Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without `006_create_user_sessions.sql` and `007_add_account_management.sql`, and plans and adding gyms fail without `008_add_plan_gym_limits.sql`. `009_start_prepaid_billing.sql` gives existing subscriptions a paid-until date and a next invoice. It also lists old failed, refunded, and extra unpaid payments for you to check.
 
 From the project root, with a MySQL account that can create tables:
 
@@ -119,7 +120,8 @@ One review per user per gym. Staff must have a municipality; Members and Admins 
 
 - `UserSessions` stores only hashes of refresh tokens, so a leaked database can't be used to log in.
 - `MaintenanceUpdates` keeps an audit trail of status changes, written in the same transaction as the status change.
-- `MunicipalSubscriptions.monthly_price` freezes the agreed price.
+- `MunicipalSubscriptions.monthly_price` freezes the agreed price. `end_date` is the last day the city has paid for. An Active subscription past it is shown as Expired, which isn't stored.
+- `Payments` rows are invoices: Pending is unpaid and Successful is paid. The dashboards no longer use Suspended, Failed, or Refunded.
 - Accounts use `is_active` so reviews and requests keep their author.
 - `EquipmentInventory` uses a composite key because a gym can hold each type only once.
 - `Payments` stores provider references only, never card data.

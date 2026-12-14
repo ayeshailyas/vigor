@@ -17,20 +17,20 @@ SET @month = @today - INTERVAL DAYOFMONTH(@today) - 1 DAY;
 SET @password = '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa';
 
 -- What each one shows:
---   1 Rivermark      Active, with an overdue payment
+--   1 Rivermark      Active, with its next payment due in 3 days
 --   2 Cedar Hollow   Expired, so its staff are locked out
---   3 Northfield     Being set up: no plan yet
+--   3 Northfield     Cancelled and over, ready to be started again
 --   4 New York City  Active, on the biggest plan, moved up from a smaller one
---   5 Los Angeles    Active, with a refunded payment
+--   5 Los Angeles    Active
 --   6 Chicago        Active, close to its plan's gym limit
 --   7 San Francisco  Active, moved up from Starter
---   8 Seattle        Being set up: billed, waiting for payment
---   9 Brightwater    Suspended for late payment
---  10 Portland       Being set up: plan chosen, not billed yet
+--   8 Seattle        Waiting for its first payment
+--   9 Brightwater    Cancelled, but open until its paid month ends
+--  10 Portland       Waiting for its first payment
 INSERT INTO MunicipalEntities (entity_id, entity_name, contact_email, contact_phone, address, created_at) VALUES
 (1, 'Rivermark Parks Department', 'parks@rivermark.example', '845-555-0101', '100 Harbor Ave, Rivermark', @month - INTERVAL 18 MONTH),
 (2, 'Cedar Hollow Recreation', 'info@cedarhollow.example', '845-555-0102', '20 Mill Road, Cedar Hollow', @month - INTERVAL 26 MONTH),
-(3, 'Northfield Township', 'clerk@northfield.example', '845-555-0103', '1 Town Hall Lane, Northfield', @today - INTERVAL 5 DAY),
+(3, 'Northfield Township', 'clerk@northfield.example', '845-555-0103', '1 Town Hall Lane, Northfield', @month - INTERVAL 11 MONTH),
 (4, 'New York City Outdoor Fitness', 'gyms@nycfitness.example', '212-555-0104', 'New York, NY', @month - INTERVAL 16 MONTH),
 (5, 'Los Angeles Outdoor Fitness', 'gyms@lafitness.example', '213-555-0105', 'Los Angeles, CA', @month - INTERVAL 13 MONTH),
 (6, 'Chicago Outdoor Fitness', 'gyms@chicagofitness.example', '312-555-0106', 'Chicago, IL', @month - INTERVAL 14 MONTH),
@@ -94,9 +94,10 @@ INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_na
 (44, NULL, 'malik.turner@example.com', @password, 'Malik', 'Turner', 'Member', FALSE, TRUE, @today - INTERVAL 140 DAY),
 (45, NULL, 'hannah.weiss@example.com', @password, 'Hannah', 'Weiss', 'Member', FALSE, TRUE, @today - INTERVAL 340 DAY),
 (46, NULL, 'arjun.mehta@example.com', @password, 'Arjun', 'Mehta', 'Member', FALSE, TRUE, @today - INTERVAL 250 DAY),
-(47, NULL, 'claire.dubois@example.com', @password, 'Claire', 'Dubois', 'Member', FALSE, TRUE, @today - INTERVAL 160 DAY);
+(47, NULL, 'claire.dubois@example.com', @password, 'Claire', 'Dubois', 'Member', FALSE, TRUE, @today - INTERVAL 160 DAY),
+(48, 10, 'wes.carter@portlandfitness.example', @password, 'Wes', 'Carter', 'Staff', TRUE, TRUE, @today - INTERVAL 1 DAY);
 -- New accounts that haven't replaced their temporary password yet. It's the same password.
-UPDATE Users SET temp_password_expires_at = created_at + INTERVAL 7 DAY WHERE user_id IN (11, 22);
+UPDATE Users SET temp_password_expires_at = created_at + INTERVAL 7 DAY WHERE user_id IN (11, 22, 48);
 
 INSERT INTO OutdoorGyms (gym_id, entity_id, gym_name, address, latitude, longitude, accessibility_info, image_url, is_active) VALUES
 (1, 1, 'Riverside Pull-up Park', '12 River Walk, Rivermark', 41.930100, -74.009000, 'Paved approach and a wide entrance.', NULL, TRUE),
@@ -767,49 +768,52 @@ INSERT INTO MaintenanceUpdates (request_id, user_id, previous_status, new_status
 (94, 38, 'Pending', 'Pending', 'Same here. I''d stay off it for now.', @today - INTERVAL 2 DAY + INTERVAL 14 HOUR),
 (96, 28, 'Pending', 'Pending', 'Same here. I''d stay off it for now.', @today - INTERVAL 2 DAY + INTERVAL 14 HOUR);
 
--- Subscriptions start on the first of a month. The price is the one agreed at the time.
-INSERT INTO MunicipalSubscriptions (subscription_id, entity_id, plan_id, monthly_price, start_date, end_date, subscription_status) VALUES
-(1, 1, 2, 149.00, @month - INTERVAL 18 MONTH, NULL, 'Active'),
-(2, 2, 1, 49.00, @month - INTERVAL 26 MONTH, @today - INTERVAL 7 DAY, 'Expired'),
-(3, 4, 4, 399.00, @month - INTERVAL 16 MONTH, @month - INTERVAL 8 MONTH - INTERVAL 1 DAY, 'Cancelled'),
-(4, 4, 5, 899.00, @month - INTERVAL 8 MONTH, NULL, 'Active'),
-(5, 5, 4, 399.00, @month - INTERVAL 13 MONTH, NULL, 'Active'),
-(6, 6, 4, 399.00, @month - INTERVAL 14 MONTH, NULL, 'Active'),
-(7, 7, 1, 49.00, @month - INTERVAL 12 MONTH, @month - INTERVAL 5 MONTH - INTERVAL 1 DAY, 'Cancelled'),
-(8, 7, 2, 149.00, @month - INTERVAL 5 MONTH, NULL, 'Active'),
-(9, 9, 1, 49.00, @month - INTERVAL 9 MONTH, NULL, 'Suspended'),
-(10, 8, 4, 399.00, @today - INTERVAL 5 DAY, NULL, 'Pending'),
-(11, 10, 2, 149.00, @today - INTERVAL 1 DAY, NULL, 'Pending');
+-- A city pays for a month at a time, and end_date is the last day it has paid for. `months` is how
+-- many it has paid for so far. The price is the one agreed at the time.
+INSERT INTO MunicipalSubscriptions (subscription_id, entity_id, plan_id, monthly_price, start_date, end_date, subscription_status)
+SELECT id, id, plan_id, price, paid_until + INTERVAL 1 DAY - INTERVAL months MONTH, paid_until, status
+FROM (
+  SELECT 1 AS id, 2 AS plan_id, 149.00 AS price, 18 AS months, @today + INTERVAL 3 DAY AS paid_until, 'Active' AS status
+  UNION ALL SELECT 2, 1, 49.00, 26, @today - INTERVAL 7 DAY, 'Active' -- shown as Expired
+  UNION ALL SELECT 3, 1, 49.00, 8, @today - INTERVAL 40 DAY, 'Cancelled'
+  UNION ALL SELECT 4, 5, 899.00, 16, @today + INTERVAL 17 DAY, 'Active'
+  UNION ALL SELECT 5, 4, 399.00, 13, @today + INTERVAL 24 DAY, 'Active'
+  UNION ALL SELECT 6, 4, 399.00, 14, @today + INTERVAL 10 DAY, 'Active'
+  UNION ALL SELECT 7, 2, 149.00, 12, @today + INTERVAL 21 DAY, 'Active'
+  UNION ALL SELECT 9, 1, 49.00, 9, @today + INTERVAL 12 DAY, 'Cancelled'
+) AS cities;
+INSERT INTO MunicipalSubscriptions (subscription_id, entity_id, plan_id, monthly_price, start_date, subscription_status) VALUES
+(8, 8, 4, 399.00, @today - INTERVAL 5 DAY, 'Pending'),
+(10, 10, 2, 149.00, @today - INTERVAL 1 DAY, 'Pending');
 
--- A paid charge for every month of each subscription that has started.
+-- The paid invoices, counting months back from the last one. Each was paid a few days before its
+-- month began. New York City paid for Regional until 8 months ago, and San Francisco for Starter
+-- until 5 months ago.
 INSERT INTO Payments (subscription_id, amount, payment_date, payment_status, transaction_reference, billing_period_start, billing_period_end)
-WITH RECURSIVE months (period) AS (
-  SELECT CAST(@month - INTERVAL 26 MONTH AS DATE)
-  UNION ALL
-  SELECT period + INTERVAL 1 MONTH FROM months WHERE period < @month
+WITH RECURSIVE months (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM months WHERE n < 26),
+periods AS (
+  SELECT s.subscription_id, s.monthly_price, s.start_date, n,
+         s.end_date + INTERVAL 1 DAY - INTERVAL n MONTH AS period_start,
+         s.end_date + INTERVAL 1 DAY - INTERVAL n - 1 MONTH - INTERVAL 1 DAY AS period_end
+  FROM MunicipalSubscriptions s
+  JOIN months ON s.end_date + INTERVAL 1 DAY - INTERVAL n MONTH >= s.start_date
 )
-SELECT s.subscription_id, s.monthly_price,
-       LEAST(period + INTERVAL s.subscription_id DAY + INTERVAL 14 HOUR, NOW()),
-       'Successful', CONCAT('VIG-', s.subscription_id, '-', DATE_FORMAT(period, '%Y%m')), period, LAST_DAY(period)
-FROM MunicipalSubscriptions s
-JOIN months ON period >= s.start_date AND period <= COALESCE(s.end_date, @today)
-WHERE s.subscription_status <> 'Pending'
-ORDER BY period, s.subscription_id;
+SELECT subscription_id,
+       CASE WHEN subscription_id = 4 AND n > 8 THEN 399.00
+            WHEN subscription_id = 7 AND n > 5 THEN 49.00
+            ELSE monthly_price END,
+       LEAST(IF(period_start = start_date, start_date, period_start - INTERVAL 1 + (subscription_id + n) MOD 5 DAY) + INTERVAL 14 HOUR, NOW()),
+       'Successful', CONCAT('VIG-', subscription_id, '-', DATE_FORMAT(period_start, '%Y%m')), period_start, period_end
+FROM periods
+ORDER BY period_start, subscription_id;
 
--- The exceptions: Rivermark's last month and Brightwater's last two aren't paid, neither has been
--- charged for this month, and Cedar Hollow's last charge failed.
-DELETE FROM Payments WHERE subscription_id IN (1, 9) AND billing_period_start = @month;
-UPDATE Payments SET payment_status = 'Pending', payment_date = NULL, transaction_reference = NULL
-WHERE (subscription_id = 1 AND billing_period_start = @month - INTERVAL 1 MONTH)
-   OR (subscription_id = 9 AND billing_period_start >= @month - INTERVAL 2 MONTH);
-SET @last = (SELECT MAX(payment_id) FROM Payments WHERE subscription_id = 2);
-UPDATE Payments SET payment_status = 'Failed' WHERE payment_id = @last;
-
-INSERT INTO Payments (subscription_id, amount, payment_date, payment_status, transaction_reference, billing_period_start, billing_period_end) VALUES
--- Los Angeles was charged twice one month and got the second one back.
-(5, 399.00, @month - INTERVAL 4 MONTH + INTERVAL 6 DAY, 'Refunded', 'VIG-5-DUPLICATE', @month - INTERVAL 4 MONTH, LAST_DAY(@month - INTERVAL 4 MONTH)),
--- Seattle's first charge. Marking it paid activates the subscription.
-(10, 399.00, NULL, 'Pending', NULL, @today - INTERVAL 5 DAY, @today - INTERVAL 6 DAY + INTERVAL 1 MONTH);
+-- The next invoice of every subscription that renews. A first invoice has no dates yet, because its
+-- month starts on the day it's paid.
+INSERT INTO Payments (subscription_id, amount, payment_status, billing_period_start, billing_period_end)
+SELECT subscription_id, monthly_price, 'Pending', end_date + INTERVAL 1 DAY, end_date + INTERVAL 1 DAY + INTERVAL 1 MONTH - INTERVAL 1 DAY
+FROM MunicipalSubscriptions
+WHERE subscription_status IN ('Active', 'Pending')
+ORDER BY subscription_id;
 
 INSERT INTO PlanRequests (plan_id, entity_id, city_name, contact_name, contact_email, contact_phone, message, request_status, created_at) VALUES
 (4, 8, 'Seattle Outdoor Fitness', 'Ingrid Larsen', 'ingrid.larsen@seattlefitness.example', '206-555-0108', 'We have eight gyms ready to add and would like to launch next month.', 'Approved', @today - INTERVAL 9 DAY),

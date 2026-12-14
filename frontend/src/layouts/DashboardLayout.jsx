@@ -20,7 +20,7 @@ function Logo({ title, onNavigate }) {
   );
 }
 
-function Menu({ title, groups, onNavigate }) {
+function Menu({ title, groups, counts, onNavigate }) {
   const linkStyle = ({ isActive }) =>
     `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
       isActive ? "bg-white/15 text-white" : "text-green-100 hover:bg-white/10 hover:text-white"
@@ -36,6 +36,11 @@ function Menu({ title, groups, onNavigate }) {
               <li key={to}>
                 <NavLink to={to} end={end} onClick={onNavigate} className={linkStyle}>
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" /> {name}
+                  {counts?.[to] > 0 && (
+                    <span className="ml-auto min-w-5 rounded-full bg-amber-300 px-1.5 text-center text-xs font-bold leading-5 text-amber-950">
+                      {counts[to]}<span className="sr-only"> {counts[to] === 1 ? "needs" : "need"} attention</span>
+                    </span>
+                  )}
                 </NavLink>
               </li>
             ))}
@@ -47,7 +52,7 @@ function Menu({ title, groups, onNavigate }) {
 }
 
 // The same menu on phones and tablets, sliding over the page.
-function MenuDrawer({ title, groups }) {
+function MenuDrawer({ title, groups, counts }) {
   const drawer = useRef(null);
   const close = () => drawer.current.close();
 
@@ -69,7 +74,7 @@ function MenuDrawer({ title, groups }) {
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <Menu title={title} groups={groups} onNavigate={close} />
+          <Menu title={title} groups={groups} counts={counts} onNavigate={close} />
         </div>
       </dialog>
     </>
@@ -79,9 +84,10 @@ function MenuDrawer({ title, groups }) {
 // Shared shell for the admin, manager, and staff dashboards. `groups` is the menu: lists of
 // links with an optional label. The shell loads the data once; pages read it, and
 // refresh it after a change, through useOutletContext().
+// `getCounts` turns the data into numbers to show in the menu, by path.
 // When the data has `locked` set, LockedDialog explains why, and `lockedTo` is the
 // only page that opens besides Settings. Without a `lockedTo`, only Settings opens.
-export default function DashboardLayout({ title, groups, load, lockedTo, LockedDialog }) {
+export default function DashboardLayout({ title, groups, load, getCounts, lockedTo, LockedDialog }) {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const isSettings = pathname === settingsPath(user);
@@ -104,6 +110,7 @@ export default function DashboardLayout({ title, groups, load, lockedTo, LockedD
 
   useScrollOnNavigate();
 
+  const counts = data && getCounts?.(data);
   const openGroups = data?.locked
     ? groups.map((group) => ({ ...group, links: group.links.filter((link) => link.to === lockedTo) })).filter(({ links }) => links.length > 0)
     : groups;
@@ -114,7 +121,7 @@ export default function DashboardLayout({ title, groups, load, lockedTo, LockedD
 
       {/* Phones and tablets */}
       <header className="sticky top-0 z-40 flex items-center gap-3 bg-primary px-3 py-2 text-white lg:hidden">
-        <MenuDrawer title={title} groups={openGroups} />
+        <MenuDrawer title={title} groups={openGroups} counts={counts} />
         <div className="min-w-0 flex-1"><Logo title={title} /></div>
         <AccountMenu dark />
       </header>
@@ -122,7 +129,7 @@ export default function DashboardLayout({ title, groups, load, lockedTo, LockedD
       {/* Larger screens */}
       <aside className="hidden bg-primary text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col">
         <div className="px-6 pb-5 pt-5"><Logo title={title} /></div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3"><Menu title={title} groups={openGroups} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3"><Menu title={title} groups={openGroups} counts={counts} /></div>
         <div className="border-t border-white/15 p-3">
           <AccountMenu dark up name={`${user.first_name} ${user.last_name}`} detail={data?.entity?.entity_name ?? user.email} />
         </div>

@@ -19,7 +19,7 @@ export default function Requests() {
         </Card>
       ) : (
         <RequestList
-          requests={requests} isOwn={() => true} canUpdate={(request) => request.is_active !== 0} showGym onChange={reload}
+          requests={requests} isOwn={() => true} canUpdate={(request) => request.is_active !== 0 && request.takes_reports !== 0} showGym onChange={reload}
         />
       )}
     </>
