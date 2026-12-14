@@ -6,6 +6,7 @@ import Input from "../../components/Input";
 import PasswordForm from "../../components/PasswordForm";
 import FormDialog from "../../components/dashboard/FormDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
+import MunicipalityInfo from "../../components/staff/MunicipalityInfo";
 import { useAuth } from "../../context/auth";
 import { api } from "../../services/api";
 import { formatMonth } from "../../utils/format";
@@ -88,6 +89,12 @@ export default function Settings() {
           <h2 className="mb-4 text-xl font-bold text-primary">Your details</h2>
           <ProfileForm />
         </Card>
+        {user.role === "Staff" && (
+          <Card>
+            <h2 className="mb-4 text-xl font-bold text-primary">Your municipality</h2>
+            <MunicipalityInfo entityId={user.entity_id} />
+          </Card>
+        )}
         <Card>
           <h2 className="text-xl font-bold text-primary">Change password</h2>
           <p className="mb-4 mt-1 text-sm text-muted">This logs you out on your other devices.</p>

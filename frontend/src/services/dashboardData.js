@@ -19,14 +19,6 @@ function currentSubscription(subscriptions) {
     .find(Boolean) ?? null;
 }
 
-function withEquipmentNames(requests, equipmentTypes) {
-  const names = new Map(equipmentTypes.map((type) => [type.equipment_type_id, type.equipment_name]));
-  return requests.map((request) => ({
-    ...request,
-    equipment_name: names.get(request.equipment_type_id) ?? "Not specified",
-  }));
-}
-
 export async function loadAdminData() {
   const [entityList, plans, paymentList, admins, planRequests] = await Promise.all([
     api.get("/api/municipal-entities"),
@@ -78,32 +70,38 @@ export async function loadAdminData() {
   };
 }
 
+// What all staff see. Without an active subscription it's only `locked`.
+// This is only on screen: the backend still accepts their requests.
 export async function loadStaffData(entityId) {
   const base = `/api/municipal-entities/${entityId}`;
-  const [entity, subscriptions, payments] = await Promise.all([
-    api.get(base),
-    api.get(`${base}/subscriptions`),
-    api.get(`${base}/payments`),
-  ]);
-  const billing = { entity, subscriptions, payments, current: currentSubscription(subscriptions) };
-  // Without an active subscription, managers only see the subscription page and
-  // other employees see nothing.
-  // This is only on screen: the backend still accepts their requests.
-  if (billing.current?.subscription_status !== "Active") return { ...billing, locked: true };
+  const [entity, access] = await Promise.all([api.get(base), api.get(`${base}/dashboard-access`)]);
+  if (!access.is_open) return { entity, locked: true };
 
-  const [gymList, requests, staff, equipmentTypes] = await Promise.all([
+  const [gymList, requests, equipmentTypes] = await Promise.all([
     api.get(`${base}/gyms`),
     api.get(`${base}/maintenance-requests`),
-    api.get(`${base}/staff`),
     api.get("/api/equipment-types"),
   ]);
   const inventories = await forEachItem(gymList, (gym) => api.get(`/api/gyms/${gym.gym_id}/inventory`));
 
   return {
-    ...billing,
-    staff,
+    entity,
     equipmentTypes,
+    maxGyms: access.max_gyms,
     gyms: gymList.map((gym, index) => ({ ...gym, inventory: inventories[index] })),
-    requests: withEquipmentNames(requests, equipmentTypes),
+    requests,
   };
+}
+
+// Managers also get the subscription, which stays open when the rest is locked, and their team.
+export async function loadManagerData(entityId) {
+  const base = `/api/municipal-entities/${entityId}`;
+  const shared = await loadStaffData(entityId);
+  const [subscriptions, payments, plans, staff] = await Promise.all([
+    api.get(`${base}/subscriptions`),
+    api.get(`${base}/payments`),
+    api.get("/api/subscription-plans"),
+    api.get(`${base}/staff`),
+  ]);
+  return { ...shared, subscriptions, payments, plans, staff, current: currentSubscription(subscriptions) };
 }

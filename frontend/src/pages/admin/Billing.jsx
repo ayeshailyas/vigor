@@ -124,9 +124,7 @@ export default function Billing() {
             options={[{ value: "All", label: "All statuses" }, ...PAYMENT_STATUSES]}
           />
         </div>
-        <PaymentTable
-          payments={shownPayments} showCity renderAction={renderPaymentAction}
-        />
+        <PaymentTable payments={shownPayments} renderAction={renderPaymentAction} />
       </Card>
 
       {dialog?.type === "subscribe" && (

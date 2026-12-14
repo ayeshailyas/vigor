@@ -15,8 +15,8 @@ Vigor helps people find free public outdoor gyms near them, see what equipment e
 - **QR check-in**: members scan a code at the gym with their phone to record a visit. Admins download the codes from the dashboard's Gyms page.
 - **Account pages**: members see their check-in history, edit or delete reviews, cancel maintenance requests, and manage their details.
 - **For Cities** page: Vigor is free for members. Cities and parks departments see the plans here and send a request, which an admin approves or declines in the dashboard.
-- **Admin dashboard**: see monthly, quarterly, and fiscal-year revenue, take new cities through onboarding, and manage billing, municipalities and their employees, gyms and their check-in codes, other admins, and plans.
-- **Staff dashboard** (**Manager dashboard** for managers): city employees add gyms, update maintenance reports and equipment, and see their city's subscription. Without an active subscription, only the subscription page opens.
+- **Admin dashboard**: see monthly, quarterly, and fiscal-year revenue, take new cities through onboarding, and manage billing, municipalities and their staff, gyms and their check-in codes, other admins, and plans.
+- **Staff dashboard** (**Manager dashboard** for managers): city staff answer maintenance requests, see how quickly they're fixed, and manage gyms and equipment. Managers also change the city's plan, see its payments, and manage staff accounts. Without an active subscription, the dashboard is locked, except the subscription page for managers.
 
 ## Running the app
 

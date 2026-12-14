@@ -110,7 +110,7 @@ def assert_room_for_gym(cursor, entity_id: int):
         raise HTTPException(
             status_code=409,
             detail=f"The {plan['plan_name']} plan's limit for open gyms is {plan['max_gyms']}. "
-            "Close one first, or contact Vigor to change plans.",
+            "Close one first, or change to a bigger plan.",
         )
 
 def assert_entity_access(current_user: dict, entity_id: int):
@@ -585,6 +585,11 @@ def require_account_manager(cursor, current_user: dict, entity_id: int | None = 
         return actor
     raise HTTPException(status_code=403, detail="Insufficient permissions")
 
+def assert_manager_access(cursor, current_user: dict, entity_id: int):
+    """For a city's team, subscription, and payments, which its other staff can't see."""
+    if current_user["role"] != "Admin":
+        require_account_manager(cursor, current_user, entity_id)
+
 def get_managed_user(cursor, current_user: dict, user_id: int) -> dict:
     """Return a user that current_user is allowed to manage."""
     if user_id == current_user["user_id"]:
@@ -783,6 +788,29 @@ def get_municipal_entity(entity_id: int):
         if conn:
             conn.close()
 
+@app.get("/api/municipal-entities/{entity_id}/dashboard-access")
+def get_dashboard_access(
+    entity_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    """Whether a city's dashboard is open, and how many open gyms its plan allows.
+
+    All that staff who aren't managers need to know about the subscription.
+    """
+    assert_entity_access(current_user, entity_id)
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT p.max_gyms
+            FROM MunicipalSubscriptions s
+            JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
+            WHERE s.entity_id = %s AND s.subscription_status = 'Active'
+            """,
+            (entity_id,),
+        )
+        plan = cursor.fetchone()
+        return {"is_open": plan is not None, "max_gyms": plan["max_gyms"] if plan else None}
+
 @app.post("/api/municipal-entities", status_code=201)
 def create_municipal_entity(
     body: dict,
@@ -905,13 +933,12 @@ def list_entity_staff(
     entity_id: int,
     current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    assert_entity_access(current_user, entity_id)
-
     conn = None
     cursor = None
     try:
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
+        assert_manager_access(cursor, current_user, entity_id)
         cursor.execute(
             "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
             (entity_id,),
@@ -2052,10 +2079,12 @@ def with_updates(cursor, rows: list[dict]) -> list[dict]:
         SELECT mu.update_id, mu.request_id, mu.previous_status, mu.new_status,
                mu.status_notes, mu.created_at,
                CONCAT(u.first_name, ' ', LEFT(u.last_name, 1), '.') AS author_name,
-               CASE WHEN mu.user_id = mr.user_id THEN 'Reporter' ELSE u.role END AS author_role
+               CASE WHEN mu.user_id = mr.user_id THEN 'Reporter' ELSE u.role END AS author_role,
+               e.entity_name AS author_entity
         FROM MaintenanceUpdates mu
         JOIN MaintenanceRequests mr ON mr.request_id = mu.request_id
         JOIN Users u ON u.user_id = mu.user_id
+        LEFT JOIN MunicipalEntities e ON e.entity_id = u.entity_id
         WHERE mu.request_id IN ({placeholders})
         ORDER BY mu.update_id
         """,
@@ -2179,10 +2208,13 @@ def list_entity_maintenance_requests(
 
         sql = """
             SELECT mr.request_id, mr.gym_id, g.gym_name, mr.user_id,
-                   mr.equipment_type_id, mr.description, mr.request_status,
-                   mr.submitted_at
+                   mr.equipment_type_id, et.equipment_name, mr.description, mr.request_status,
+                   mr.submitted_at, mr.resolved_at,
+                   CONCAT(ru.first_name, ' ', LEFT(ru.last_name, 1), '.') AS reporter_name
             FROM MaintenanceRequests mr
             JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
+            JOIN Users ru ON ru.user_id = mr.user_id
+            LEFT JOIN EquipmentTypes et ON et.equipment_type_id = mr.equipment_type_id
             WHERE g.entity_id = %s
         """
         params = [entity_id]
@@ -2192,7 +2224,7 @@ def list_entity_maintenance_requests(
         sql += " ORDER BY mr.submitted_at DESC"
 
         cursor.execute(sql, tuple(params))
-        return cursor.fetchall()
+        return with_updates(cursor, cursor.fetchall())
     except Error as e:
         handle_db_error(e)
     finally:
@@ -2256,7 +2288,8 @@ def update_maintenance_request_status(
             JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
             SET mr.request_status = %s,
                 mr.status_notes = %s,
-                mr.resolved_at = CASE WHEN %s = 'Resolved' THEN CURRENT_TIMESTAMP ELSE NULL END
+                -- A note added later doesn't change when it was fixed.
+                mr.resolved_at = CASE WHEN %s = 'Resolved' THEN COALESCE(mr.resolved_at, CURRENT_TIMESTAMP) END
             WHERE mr.request_id = %s
               AND g.entity_id = %s
               AND mr.request_status <> 'Cancelled'
@@ -2681,13 +2714,12 @@ def list_entity_subscriptions(
     entity_id: int,
     current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    assert_entity_access(current_user, entity_id)
-
     conn = None
     cursor = None
     try:
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
+        assert_manager_access(cursor, current_user, entity_id)
         cursor.execute(
             "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
             (entity_id,),
@@ -2782,6 +2814,106 @@ def create_entity_subscription(
             cursor.close()
         if conn:
             conn.close()
+
+@app.put("/api/municipal-entities/{entity_id}/subscription")
+def change_entity_plan(
+    entity_id: int,
+    body: dict,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    """Move a city to another plan today, at that plan's current price.
+
+    The old subscription ends and a new active one starts, so past prices and payments
+    are kept and staff never lose their dashboard.
+    """
+    plan_id = body.get("plan_id")
+    if not isinstance(plan_id, int) or isinstance(plan_id, bool):
+        raise HTTPException(status_code=400, detail="plan_id (int) is required")
+
+    with transaction() as cursor:
+        require_account_manager(cursor, current_user, entity_id)
+        # The same lock as assert_room_for_gym, so a gym can't be added meanwhile.
+        cursor.execute(
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s FOR UPDATE",
+            (entity_id,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Municipal entity not found")
+
+        cursor.execute(
+            """
+            SELECT subscription_id, plan_id
+            FROM MunicipalSubscriptions
+            WHERE entity_id = %s AND subscription_status = 'Active'
+            FOR UPDATE
+            """,
+            (entity_id,),
+        )
+        current = cursor.fetchone()
+        if not current:
+            raise HTTPException(
+                status_code=409, detail="There's no active subscription to change. Contact Vigor."
+            )
+        if current["plan_id"] == plan_id:
+            raise HTTPException(status_code=409, detail="You're already on this plan")
+
+        cursor.execute(
+            """
+            SELECT plan_name, monthly_price, max_gyms
+            FROM SubscriptionPlans
+            WHERE plan_id = %s AND is_active = TRUE
+            FOR SHARE
+            """,
+            (plan_id,),
+        )
+        plan = cursor.fetchone()
+        if not plan:
+            raise HTTPException(status_code=404, detail="Plan not found, or no longer offered")
+
+        if plan["max_gyms"] is not None:
+            cursor.execute(
+                """
+                SELECT gym_id FROM OutdoorGyms
+                WHERE entity_id = %s AND is_active = TRUE
+                FOR SHARE
+                """,
+                (entity_id,),
+            )
+            open_gyms = len(cursor.fetchall())
+            if open_gyms > plan["max_gyms"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"The {plan['plan_name']} plan's limit for open gyms is {plan['max_gyms']}, "
+                    f"and you have {open_gyms}. Close some first.",
+                )
+
+        cursor.execute(
+            """
+            UPDATE MunicipalSubscriptions
+            SET subscription_status = 'Cancelled', end_date = GREATEST(start_date, CURRENT_DATE())
+            WHERE subscription_id = %s
+            """,
+            (current["subscription_id"],),
+        )
+        cursor.execute(
+            """
+            INSERT INTO MunicipalSubscriptions (
+                entity_id, plan_id, monthly_price, start_date, subscription_status
+            )
+            VALUES (%s, %s, %s, CURRENT_DATE(), 'Active')
+            """,
+            (entity_id, plan_id, plan["monthly_price"]),
+        )
+        cursor.execute(
+            """
+            SELECT entity_id, entity_name, subscription_id, plan_name, max_gyms,
+                   subscription_status, monthly_price, start_date, end_date
+            FROM vw_municipal_subscription_summary
+            WHERE subscription_id = %s
+            """,
+            (cursor.lastrowid,),
+        )
+        return cursor.fetchone()
 
 @app.patch("/api/subscriptions/{subscription_id}/status")
 def update_subscription_status(
@@ -3203,7 +3335,7 @@ def list_subscription_payments(
         if not sub:
             raise HTTPException(status_code=404, detail="Subscription not found")
 
-        assert_entity_access(current_user, sub["entity_id"])
+        assert_manager_access(cursor, current_user, sub["entity_id"])
 
         cursor.execute(
             """
@@ -3264,13 +3396,12 @@ def list_entity_payments(
     entity_id: int,
     current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    assert_entity_access(current_user, entity_id)
-
     conn = None
     cursor = None
     try:
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
+        assert_manager_access(cursor, current_user, entity_id)
         cursor.execute(
             "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
             (entity_id,),

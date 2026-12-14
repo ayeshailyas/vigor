@@ -4,7 +4,7 @@ import Dialog from "./Dialog";
 import { useAuth } from "../../context/auth";
 
 // Shown when someone logs in while their municipality has no active subscription.
-// Managers can go on to the subscription page. Other employees can only log out.
+// Managers can go on to the subscription page. Other staff can only log out.
 export default function InactiveSubscriptionDialog({ data }) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(true);

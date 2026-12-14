@@ -62,7 +62,7 @@ export function NewChargeDialog({ subscription, onSaved, onClose }) {
         />
       </div>
       <p className="text-sm text-muted">
-        This records the charge as unpaid, and the city's employees see it on their Subscription page. Vigor doesn't send an invoice, so send it yourself, then mark the charge paid once the money arrives.
+        This records the charge as unpaid, and the city's managers see it on their Subscription page. Vigor doesn't send an invoice, so send it yourself, then mark the charge paid once the money arrives.
       </p>
     </FormDialog>
   );
@@ -120,14 +120,14 @@ const statusChanges = [
     label: "Suspend",
     from: ["Active"],
     status: "Suspended",
-    text: "A pause you can undo, for example while a payment is late. It stops counting toward monthly revenue, and employees can only see the subscription page.",
+    text: "A pause you can undo, for example while a payment is late. It stops counting toward monthly revenue, and locks the dashboard. Managers can still see the Subscription page.",
   },
-  { label: "Resume", from: ["Suspended"], status: "Active", text: "Ends the pause. Employees get their dashboard back." },
+  { label: "Resume", from: ["Suspended"], status: "Active", text: "Ends the pause. Staff get their dashboard back." },
   {
     label: "Cancel subscription",
     from: ["Pending", "Active", "Suspended"],
     danger: true,
-    text: "Ends it today, for good, and employees lose access to their dashboard. To switch plans or come back, cancel this one and add a new subscription.",
+    text: "Ends it today, for good, and staff lose access to their dashboard. To switch plans or come back, cancel this one and add a new subscription.",
   },
 ];
 

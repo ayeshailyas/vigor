@@ -3,7 +3,7 @@ import FormDialog from "./FormDialog";
 import { api } from "../../services/api";
 
 // Creates an account and passes the result, with its temporary password, to
-// onAdded. `path` is the endpoint. `noun` is what one is called, like "employee".
+// onAdded. `path` is the endpoint. `noun` is what one is called, like "staff member".
 export default function AddAccountDialog({ noun, path, canHaveManagers = false, defaults = {}, onAdded, onClose }) {
   async function add({ is_manager: manager, ...fields }) {
     const body = canHaveManagers ? { ...fields, is_manager: manager === "on" } : fields;
@@ -22,7 +22,7 @@ export default function AddAccountDialog({ noun, path, canHaveManagers = false, 
           <input type="checkbox" name="is_manager" defaultChecked={defaults.is_manager} className="mt-0.5 h-4 w-4 accent-primary" />
           <span>
             <span className="font-medium">Make them a manager</span>
-            <span className="block text-muted">Managers can add, reset, and deactivate this city's employee accounts.</span>
+            <span className="block text-muted">Managers can add, reset, and deactivate this city's staff accounts.</span>
           </span>
         </label>
       )}

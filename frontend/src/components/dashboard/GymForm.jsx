@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Input from "../Input";
-import FormDialog from "./FormDialog";
+import InlineForm from "./InlineForm";
 import LocationPicker from "./LocationPicker";
 import TextArea from "./TextArea";
 import { api } from "../../services/api";
@@ -14,8 +14,8 @@ function toPosition(latitude, longitude) {
 }
 
 // Adds a gym to `entity`, or edits `gym`. `gyms` are the city's other gyms, so
-// the map can start near them.
-export default function GymDialog({ entity, gym, gyms = [], onSaved, onClose }) {
+// the map can start near them. onSaved gets the saved gym.
+export default function GymForm({ entity, gym, gyms = [], onSaved, onCancel }) {
   const [latitude, setLatitude] = useState(hasLocation(gym) ? String(gym.latitude) : "");
   const [longitude, setLongitude] = useState(hasLocation(gym) ? String(gym.longitude) : "");
   const neighbour = gyms.find(hasLocation);
@@ -28,9 +28,9 @@ export default function GymDialog({ entity, gym, gyms = [], onSaved, onClose }) 
       longitude: Number(longitude),
       accessibility_info: accessibility_info || null,
     };
-    if (gym) await api.put(`/api/gyms/${gym.gym_id}`, body);
-    else await api.post("/api/gyms", { ...body, entity_id: entity.entity_id });
-    await onSaved();
+    await onSaved(gym
+      ? await api.put(`/api/gyms/${gym.gym_id}`, body)
+      : await api.post("/api/gyms", { ...body, entity_id: entity.entity_id }));
   }
 
   function pick(lat, lng) {
@@ -39,9 +39,9 @@ export default function GymDialog({ entity, gym, gyms = [], onSaved, onClose }) 
   }
 
   return (
-    <FormDialog
-      title={gym ? `Edit ${gym.gym_name}` : `Add a gym for ${entity.entity_name}`}
-      submitLabel={gym ? "Save changes" : "Add gym"} onSubmit={save} onClose={onClose}
+    <InlineForm
+      label={gym ? `Edit ${gym.gym_name}` : "Add a gym"}
+      submitLabel={gym ? "Save changes" : "Add gym"} onSubmit={save} onCancel={onCancel}
     >
       <Input label="Name" name="gym_name" defaultValue={gym?.gym_name} maxLength={150} required />
       <Input label="Address" name="address" defaultValue={gym?.address} maxLength={255} required />
@@ -67,6 +67,6 @@ export default function GymDialog({ entity, gym, gyms = [], onSaved, onClose }) 
         label="Accessibility (optional)" name="accessibility_info" defaultValue={gym?.accessibility_info ?? ""}
         maxLength={1000} placeholder="For example, paved approach and a wide entrance"
       />
-    </FormDialog>
+    </InlineForm>
   );
 }
