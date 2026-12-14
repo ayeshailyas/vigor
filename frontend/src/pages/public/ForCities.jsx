@@ -9,6 +9,7 @@ import TextArea from "../../components/dashboard/TextArea";
 import { siteInfo } from "../../data/siteInfo";
 import { api } from "../../services/api";
 import { formatMoney } from "../../utils/format";
+import { gymLimit } from "../../utils/plans";
 
 const benefits = [
   { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your employees track each repair until it's done." },
@@ -96,7 +97,8 @@ export default function ForCities() {
                     <span className="text-3xl font-bold">{formatMoney(plan.monthly_price)}</span>
                     <span className="text-sm text-muted"> / month</span>
                   </p>
-                  <p className="mt-3 flex-1 text-muted">{plan.description}</p>
+                  <p className="mt-3 font-medium">{gymLimit(plan.max_gyms)}</p>
+                  <p className="mt-2 flex-1 text-muted">{plan.description}</p>
                   <button
                     type="button"
                     onClick={() => setRequesting(plan)}

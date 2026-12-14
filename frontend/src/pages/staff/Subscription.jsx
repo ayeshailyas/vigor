@@ -5,6 +5,7 @@ import PaymentTable from "../../components/dashboard/PaymentTable";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import Table from "../../components/dashboard/Table";
 import { formatDate, formatMoney } from "../../utils/format";
+import { gymLimit } from "../../utils/plans";
 
 // Why the rest of the dashboard is closed, by subscription status.
 const lockedReasons = {
@@ -37,6 +38,7 @@ export default function Subscription() {
               <span className="text-3xl font-bold">{formatMoney(current.monthly_price)}</span>
               <span className="text-sm text-muted"> / month</span>
             </p>
+            <p className="mt-2 text-sm font-medium">{gymLimit(current.max_gyms)}</p>
             <p className="mt-2 text-sm text-muted">
               Started {formatDate(current.start_date)}{current.end_date && ` · Ends ${formatDate(current.end_date)}`}
             </p>
