@@ -36,7 +36,7 @@ export default function EquipmentEditor({ gym, equipmentTypes, onChange }) {
       {adding && available.length > 0 && (
         // A new key after each one clears the form for the next.
         <InlineForm
-          key={gym.inventory.length} label="Add equipment" submitLabel="Add" cancelLabel="Done"
+          key={gym.inventory.length} label="Add equipment" submitLabel="Add"
           onSubmit={add} onCancel={() => setAdding(false)} className="mt-4 rounded-lg bg-background p-4"
         >
           <div className="grid grid-cols-2 gap-4 md:grid-cols-[minmax(0,1fr)_6rem_10rem]">

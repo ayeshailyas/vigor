@@ -4,7 +4,7 @@ import { errorMessage } from "../../utils/errors";
 
 // A form on the page itself; FormDialog is the pop-up version. onSubmit gets the
 // fields as an object and closes the form itself; if it throws, the error is shown here.
-export default function InlineForm({ label, submitLabel, submitDisabled = false, onSubmit, onCancel, cancelLabel = "Cancel", className = "", children }) {
+export default function InlineForm({ label, submitLabel, submitDisabled = false, onSubmit, onCancel, className = "", children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,7 +27,7 @@ export default function InlineForm({ label, submitLabel, submitDisabled = false,
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy || submitDisabled}>{busy ? "Saving…" : submitLabel}</Button>
-        <Button variant="outline" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
+        <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
     </form>
   );
