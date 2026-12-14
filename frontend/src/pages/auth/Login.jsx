@@ -8,7 +8,7 @@ import { useAuth } from "../../context/auth";
 import { validateEmail } from "../../utils/validation";
 import { usePageTitle } from "../../utils/usePageTitle";
 
-// Accounts from database/scripts/seed.sql. Only offered while developing, so
+// Accounts from database/scripts/demo-seed.sql. Only offered while developing, so
 // the deployed site never shows them.
 const seedAccounts = import.meta.env.DEV ? {
   password: "VigorDev123!",

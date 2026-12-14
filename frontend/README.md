@@ -17,7 +17,7 @@ The app calls the backend API, which the dev server forwards to `http://127.0.0.
 
 ## Trying it out
 
-These accounts come from `database/scripts/seed.sql` and all use the password `VigorDev123!`. While running `npm run dev`, the login page has a button for each.
+These accounts come from `database/scripts/demo-seed.sql` and all use the password `VigorDev123!`. While running `npm run dev`, the login page has a button for each.
 
 | Email                             | Role                    | Opens    |
 | --------------------------------- | ----------------------- | -------- |

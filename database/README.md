@@ -17,7 +17,8 @@ MySQL schema, test data, queries, views, procedures for Vigor.
 | `indexes.sql`                                                                                 | Secondary indexes matched to `queries.sql`                    |
 | `views.sql`                                                                                   | 4 views                                                         |
 | `functions.sql`                                                                               | 2 functions, 2 procedures                                       |
-| `seed.sql`                                                                                    | Fictional development data (development only)                   |
+| `demo-seed.sql` | Demo data: 80 gyms and a year of activity (development only). See [Demo data](#demo-data) |
+| `seed.sql` | Smaller, older set of fictional data (development only). Load one seed file, not both |
 | `scripts/add_nyc_gyms.sql` | Adds 10 of the New York City gyms to a database that has only the older seed data. Safe to run twice |
 | `queries.sql`                                                                                 | Reference SQL for the API                                       |
 | `normalization.md`, `api_database_mapping.md`, `hosting_setup.md`, `backup_recovery.md` | Design and operations notes                                     |
@@ -28,7 +29,7 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 ## Local setup
 
 1. Install MySQL Server 8.4 and Workbench; confirm you can connect.
-2. Run in order, in one connection: `schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, then `seed.sql`.
+2. Run in order, in one connection: `schema.sql`, `indexes.sql`, `views.sql`, `functions.sql`, then `demo-seed.sql`.
    Workbench: File > Open SQL Script, then Execute (lightning icon). Command line: `mysql -u root -p < schema.sql` and so on.
 3. Check: `USE vigor; SHOW TABLES;` shows 15 tables, plus 4 views.
    Already have an older `vigor` database? See [Updating an existing database](#updating-an-existing-database).
@@ -37,7 +38,7 @@ Note: In schema.sql you'll see schema_migration, you don't gotta worry about tha
 
 ## Demo data
 
-`seed.sql` fills an empty database with 80 gyms and about a year of activity. Dates count back from the day you load it, so it always looks current. It can't be loaded twice; see [Rebuilding your local database](#rebuilding-your-local-database).
+`demo-seed.sql` fills an empty database with 80 gyms and about a year of activity. Dates count back from the day you load it, so it always looks current. It can't be loaded twice; see [Rebuilding your local database](#rebuilding-your-local-database).
 
 The gyms in New York City, Los Angeles, Chicago, and San Francisco are placed at real parks, but their names, equipment, staff, and activity are invented. Those cities aren't customers.
 
@@ -62,13 +63,13 @@ The gyms in New York City, Los Angeles, Chicago, and San Francisco are placed at
 
 ## Rebuilding your local database
 
-**This deletes everything in your local `vigor` database**, including accounts you've created, and loads the seed data again. To pick up a new migration and keep your data, see [Updating an existing database](#updating-an-existing-database) instead.
+**This deletes everything in your local `vigor` database**, including accounts you've created, and loads the demo data again. To pick up a new migration and keep your data, see [Updating an existing database](#updating-an-existing-database) instead.
 
 From the project root, on macOS or Linux:
 
 ```bash
 cd database/scripts
-(echo "DROP DATABASE IF EXISTS vigor;"; cat schema.sql indexes.sql views.sql functions.sql seed.sql) | mysql -h localhost -u root -p --default-character-set=utf8mb4
+(echo "DROP DATABASE IF EXISTS vigor;"; cat schema.sql indexes.sql views.sql functions.sql demo-seed.sql) | mysql -h localhost -u root -p --default-character-set=utf8mb4
 ```
 
 Enter your MySQL root password when asked. It worked if no error is printed, and it's safe to run again. Never change `-h localhost` to a hosted database's address.
