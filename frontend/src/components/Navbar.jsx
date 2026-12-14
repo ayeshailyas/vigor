@@ -1,68 +1,60 @@
-import { NavLink, Link, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import AccountMenu from "./AccountMenu";
 import { dashboardPath, useAuth } from "../context/auth";
-import { loginState } from "../utils/authRedirect";
-import LogoutButton from "./LogoutButton";
+import { memberLinks } from "../data/memberLinks";
+import { landingPage, loginState } from "../utils/authRedirect";
+
+const explore = { to: "/gyms", label: "Explore Gyms" };
+
+// Home and For Cities advertise Vigor, so only visitors get links to them.
+const visitorLinks = [{ to: "/", label: "Home", end: true }, explore, { to: "/for-cities", label: "For Cities" }];
+
+function mainLinks(user, status) {
+  // Until we know who this is, show only what everyone gets, so nothing flashes.
+  if (status === "loading") return [explore];
+  if (!user) return visitorLinks;
+  // Nothing else opens until they replace their temporary password.
+  if (user.must_change_password) return [];
+  if (user.role === "Member") return [explore, ...memberLinks.map((link) => ({ ...link, isOwn: true }))];
+  return [{ to: dashboardPath(user), label: "Dashboard" }, explore];
+}
 
 export default function Navbar() {
   const { user, status } = useAuth();
   const location = useLocation();
-  const dashboard = dashboardPath(user);
-  // Members only need the gyms. While a session loads, leave the other links out
-  // so they don't flash for a member.
-  const showSiteLinks = user ? user.role !== "Member" : status !== "loading";
+  const links = mainLinks(user, status);
 
   const linkStyle = ({ isActive }) =>
-    `transition-colors ${
-      isActive
-        ? "text-primary font-semibold"
-        : "text-muted hover:text-primary"
-    }`;
+    `py-1 transition-colors ${isActive ? "font-semibold text-primary" : "text-muted hover:text-primary"}`;
 
   return (
-    <nav className="bg-surface border-b border-border">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-
-        <Link to="/" className="text-2xl font-bold text-primary">
-          Vigor
-        </Link>
+    <header className="border-b border-border bg-surface">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+        <Link to={user ? landingPage(user) : "/"} className="text-2xl font-bold text-primary">Vigor</Link>
 
         {/* Phones get the links on their own row, under the logo and account. */}
-        <div className="order-last flex w-full flex-wrap items-center gap-x-6 gap-y-2 sm:order-none sm:ml-auto sm:w-auto">
-          {showSiteLinks && <NavLink to="/" end className={linkStyle}>Home</NavLink>}
-
-          <NavLink to="/gyms" className={linkStyle}>
-            Explore Gyms
-          </NavLink>
-
-          {showSiteLinks && <NavLink to="/for-cities" className={linkStyle}>For Cities</NavLink>}
-        </div>
-
-        {user ? (
-          <div className="flex items-center gap-3">
-            <span className="text-sm">
-              <Link to="/account" className="font-medium hover:text-primary hover:underline">{user.first_name}</Link>
-              {dashboard && (
-                <Link
-                  to={dashboard}
-                  className="ml-2 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-primary hover:bg-green-100"
-                >
-                  Dashboard
-                </Link>
-              )}
-            </span>
-            <LogoutButton className="border-primary text-primary hover:bg-green-50" />
-          </div>
-        ) : status !== "loading" && (
-          <Link
-            to="/login"
-            state={loginState(location)}
-            className="bg-primary hover:bg-primary-hover text-white px-5 py-2 rounded-lg"
-          >
-            Login
-          </Link>
+        {links.length > 0 && (
+          <nav aria-label="Main" className="order-last flex w-full flex-wrap items-center gap-x-5 gap-y-1 text-sm sm:order-none sm:ml-auto sm:w-auto sm:gap-x-6 sm:text-base">
+            {links.map(({ to, label, end, isOwn }) => (
+              <NavLink key={to} to={to} end={end} className={linkStyle}>
+                {/* Leaves "My" out on phones, where all four links have to fit. */}
+                {isOwn && <span className="max-sm:hidden">My </span>}{label}
+              </NavLink>
+            ))}
+          </nav>
         )}
 
+        {/* Keeps the header's height while a session loads. */}
+        <div className="flex min-h-11 items-center gap-2">
+          {user && <AccountMenu />}
+          {status === "anonymous" && (
+            <>
+              <Link to="/login" state={loginState(location)} className="rounded-lg px-3 py-2 font-medium text-primary hover:bg-green-50 sm:px-4">Log in</Link>
+              <Link to="/register" state={loginState(location)} className="rounded-lg bg-primary px-4 py-2 font-medium text-white hover:bg-primary-hover">Sign up</Link>
+            </>
+          )}
+        </div>
       </div>
-    </nav>
+    </header>
   );
 }

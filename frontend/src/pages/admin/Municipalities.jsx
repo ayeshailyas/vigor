@@ -1,80 +1,122 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
-import Button from "../../components/Button";
-import Card from "../../components/Card";
+import { Link, useOutletContext } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import Input from "../../components/Input";
-import AccountManager from "../../components/dashboard/AccountManager";
-import FormDialog from "../../components/dashboard/FormDialog";
+import ExportButton from "../../components/dashboard/ExportButton";
+import ListSection from "../../components/dashboard/ListSection";
 import PageHeader from "../../components/dashboard/PageHeader";
-import RowAction from "../../components/dashboard/RowAction";
 import StatusBadge from "../../components/dashboard/StatusBadge";
-import { api } from "../../services/api";
+import { isDueSoon, paidUntil, shownSubscription } from "../../utils/billing";
+import { gymUsage } from "../../utils/plans";
+import { municipalitySheets } from "../../utils/reports";
+
+const personText = (person) => `${person.first_name} ${person.last_name} ${person.email}`.toLowerCase();
+
+// `people` are the staff a search found.
+function MunicipalityRow({ entity, people }) {
+  const subscription = shownSubscription(entity);
+  const staff = entity.staff.filter((account) => account.is_active).length;
+
+  return (
+    <li>
+      <Link to={`/admin/municipalities/${entity.entity_id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-green-50">
+        <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 text-sm md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,3fr)] md:items-center">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="text-base font-semibold text-primary wrap-anywhere">{entity.entity_name}</h3>
+            {isDueSoon(subscription) && <StatusBadge status="Due soon" />}
+            {subscription?.subscription_status === "Cancelled" && <StatusBadge status="Cancelled" />}
+          </div>
+          <div>
+            {subscription ? (
+              <>
+                <p>{subscription.plan_name} plan</p>
+                <p className="text-muted">{paidUntil(subscription)}</p>
+              </>
+            ) : <p className="text-muted">No subscription</p>}
+          </div>
+          <div className="flex flex-wrap gap-x-4 text-muted md:block">
+            <p>{gymUsage(entity.gyms, entity.current?.max_gyms).text}</p>
+            <p>{staff} staff</p>
+          </div>
+          {people.length > 0 && (
+            <p className="wrap-anywhere md:col-span-3">{people.map((person) => `${person.first_name} ${person.last_name} (${person.email})`).join(", ")}</p>
+          )}
+        </div>
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
+// Which list a city belongs in. One that cancelled stays active until its paid time is over.
+function groupOf(entity) {
+  if (entity.current?.is_open) return "active";
+  if (entity.current?.subscription_status === "Pending") return "pending";
+  return shownSubscription(entity) ? "ended" : "none";
+}
+
+const groups = [
+  {
+    id: "active",
+    title: "Active",
+    description: "They've paid for today, so staff can use their dashboard.",
+    empty: "No municipality has an active subscription.",
+  },
+  {
+    id: "pending",
+    title: "Pending",
+    description: "They haven't made their first payment, so their dashboard isn't open yet.",
+    empty: "No one is waiting to start.",
+  },
+  {
+    id: "ended",
+    title: "Ended",
+    description: "Their paid time has ended, so staff can't use their dashboard.",
+    empty: "No subscriptions have ended.",
+  },
+  {
+    id: "none",
+    title: "No subscription",
+    description: "They've never had a paid subscription.",
+    isHiddenWhenEmpty: true,
+  },
+];
 
 export default function Municipalities() {
-  const { data, reload } = useOutletContext();
-  const { entities, gyms } = data;
-  // null, {} for a new municipality, or the one being edited.
-  const [editing, setEditing] = useState(null);
+  const { data } = useOutletContext();
+  const { entities } = data;
 
-  async function saveEntity({ entity_name, contact_email, contact_phone, address }) {
-    const body = {
-      entity_name,
-      contact_email: contact_email || null,
-      contact_phone: contact_phone || null,
-      address: address || null,
-    };
-    if (editing.entity_id) await api.put(`/api/municipal-entities/${editing.entity_id}`, body);
-    else await api.post("/api/municipal-entities", body);
-    await reload();
-  }
+  const [text, setText] = useState("");
+  const search = text.trim().toLowerCase();
+
+  const found = entities
+    .map((entity) => ({ entity, people: search ? entity.staff.filter((person) => personText(person).includes(search)) : [] }))
+    .filter(({ entity, people }) => people.length > 0 || `${entity.entity_name} ${entity.contact_email ?? ""}`.toLowerCase().includes(search));
+  const sections = groups
+    .map((group) => ({ ...group, items: found.filter(({ entity }) => groupOf(entity) === group.id) }))
+    .filter((group) => group.items.length > 0 || (!search && !group.isHiddenWhenEmpty));
 
   return (
     <div>
-      <PageHeader title="Municipalities" description="The cities on Vigor and the employees who manage their gyms.">
-        <Button onClick={() => setEditing({})}>New municipality</Button>
+      <PageHeader title="Municipalities" description="Choose one to edit its contact details and staff accounts. New cities are added in Onboarding.">
+        <ExportButton name="municipalities" getSheets={() => municipalitySheets(entities)} />
       </PageHeader>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {entities.map((entity) => {
-          const gymCount = gyms.filter((gym) => gym.entity_id === entity.entity_id).length;
-          return (
-            <Card key={entity.entity_id} className="min-w-0">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-xl font-bold text-primary">{entity.entity_name}</h2>
-                <RowAction onClick={() => setEditing(entity)}>Edit</RowAction>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-                <StatusBadge status={entity.current?.subscription_status ?? "No subscription"} />
-                {entity.current && <span>{entity.current.plan_name} plan</span>}
-                <span className="text-muted">{gymCount} active {gymCount === 1 ? "gym" : "gyms"}</span>
-              </div>
-              <div className="mt-3 text-sm text-muted">
-                {[entity.contact_email, entity.contact_phone, entity.address].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
-              </div>
-
-              <div className="mt-4 border-t border-border pt-4">
-                <AccountManager
-                  title="Employees" noun="employee" accounts={entity.staff} canHaveManagers
-                  path={`/api/municipal-entities/${entity.entity_id}/staff`} reload={reload}
-                />
-              </div>
-            </Card>
-          );
-        })}
+      <div className="mb-8 max-w-md">
+        <Input
+          label="Find a city or person" type="search" value={text} onChange={(event) => setText(event.target.value)}
+          placeholder="City, or staff name or email"
+        />
       </div>
 
-      {editing && (
-        <FormDialog
-          title={editing.entity_id ? `Edit ${editing.entity_name}` : "New municipality"}
-          submitLabel={editing.entity_id ? "Save changes" : "Add municipality"}
-          onSubmit={saveEntity} onClose={() => setEditing(null)}
-        >
-          <Input label="Name" name="entity_name" defaultValue={editing.entity_name} maxLength={150} required />
-          <Input label="Contact email" name="contact_email" type="email" defaultValue={editing.contact_email ?? ""} maxLength={255} />
-          <Input label="Contact phone" name="contact_phone" type="tel" defaultValue={editing.contact_phone ?? ""} maxLength={30} />
-          <Input label="Address" name="address" defaultValue={editing.address ?? ""} maxLength={255} />
-        </FormDialog>
-      )}
+      {found.length === 0 && <p className="text-muted">{search ? "No cities or staff match your search." : "No municipalities yet."}</p>}
+      <div className="space-y-10">
+        {sections.map(({ id, title, description, empty, items }) => (
+          <ListSection key={id} title={title} description={description} empty={empty}>
+            {items.map(({ entity, people }) => <MunicipalityRow key={entity.entity_id} entity={entity} people={people} />)}
+          </ListSection>
+        ))}
+      </div>
     </div>
   );
 }

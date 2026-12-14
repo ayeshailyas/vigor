@@ -1,4 +1,5 @@
 import { MapPin, X } from "lucide-react";
+import LocationInfo from "./LocationInfo";
 import { useUserLocation } from "../context/location";
 
 // Asks in our own words before the browser's permission popup appears, because
@@ -31,6 +32,7 @@ export default function LocationPrompt() {
       <p className="mt-2 text-sm text-muted">
         Share your location and we'll sort outdoor gyms by distance. It stays on your device and isn't saved.
       </p>
+      <LocationInfo className="mt-2" />
 
       <div className="mt-5 flex flex-wrap gap-3">
         <button

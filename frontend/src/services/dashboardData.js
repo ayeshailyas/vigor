@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { currentSubscription } from "../utils/billing";
 
 // The backend has a small database connection pool, so per-item requests go
 // out a few at a time.
@@ -12,28 +13,11 @@ async function forEachItem(items, load) {
   return results;
 }
 
-// The subscription that matters today: one Active at most, else one waiting on something.
-function currentSubscription(subscriptions) {
-  return ["Active", "Suspended", "Pending"]
-    .map((status) => subscriptions.find((item) => item.subscription_status === status))
-    .find(Boolean) ?? null;
-}
-
-function withEquipmentNames(requests, equipmentTypes) {
-  const names = new Map(equipmentTypes.map((type) => [type.equipment_type_id, type.equipment_name]));
-  return requests.map((request) => ({
-    ...request,
-    equipment_name: names.get(request.equipment_type_id) ?? "Not specified",
-  }));
-}
-
 export async function loadAdminData() {
-  const [entityList, plans, paymentList, gyms, equipmentTypes, admins, planRequests] = await Promise.all([
+  const [entityList, plans, paymentList, admins, planRequests] = await Promise.all([
     api.get("/api/municipal-entities"),
     api.get("/api/subscription-plans"),
     api.get("/api/payments"),
-    api.get("/api/gyms"),
-    api.get("/api/equipment-types"),
     api.get("/api/admins"),
     // null when a database doesn't have the PlanRequests table yet (migration 005),
     // so the rest of the dashboard still works.
@@ -43,17 +27,17 @@ export async function loadAdminData() {
   const paths = entityList.flatMap(({ entity_id: id }) => [
     `/api/municipal-entities/${id}/subscriptions`,
     `/api/municipal-entities/${id}/staff`,
-    `/api/municipal-entities/${id}/maintenance-requests`,
+    `/api/municipal-entities/${id}/gyms`,
   ]);
   const results = await forEachItem(paths, (path) => api.get(path));
 
   const entities = entityList.map((entity, index) => {
-    const [subscriptions, staff, requests] = results.slice(index * 3, index * 3 + 3);
+    const [subscriptions, staff, gyms] = results.slice(index * 3, index * 3 + 3);
     return {
       ...entity,
       subscriptions,
       staff,
-      requests: requests.map((request) => ({ ...request, entity_name: entity.entity_name })),
+      gyms,
       current: currentSubscription(subscriptions),
     };
   });
@@ -65,8 +49,6 @@ export async function loadAdminData() {
       ...payment,
       entity_id: subscription?.entity_id,
       entity_name: subscription?.entity_name ?? "Inactive municipality",
-      plan_name: subscription?.plan_name ?? "—",
-      subscription_status: subscription?.subscription_status,
     };
   });
 
@@ -75,36 +57,43 @@ export async function loadAdminData() {
     entities,
     planRequests,
     plans,
-    gyms,
     subscriptions,
     payments,
-    requests: withEquipmentNames(entities.flatMap((entity) => entity.requests), equipmentTypes),
   };
 }
 
+// What all staff see. Once the paid time has run out it's only `locked`.
+// This is only on screen: the backend still accepts their requests.
 export async function loadStaffData(entityId) {
   const base = `/api/municipal-entities/${entityId}`;
-  const [entity, gymList, requests, staff, equipmentTypes] = await Promise.all([
-    api.get(base),
+  const [entity, access] = await Promise.all([api.get(base), api.get(`${base}/dashboard-access`)]);
+  if (!access.is_open) return { entity, locked: true };
+
+  const [gymList, requests, equipmentTypes] = await Promise.all([
     api.get(`${base}/gyms`),
     api.get(`${base}/maintenance-requests`),
-    api.get(`${base}/staff`),
     api.get("/api/equipment-types"),
-  ]);
-  const [subscriptions, payments] = await Promise.all([
-    api.get(`${base}/subscriptions`),
-    api.get(`${base}/payments`),
   ]);
   const inventories = await forEachItem(gymList, (gym) => api.get(`/api/gyms/${gym.gym_id}/inventory`));
 
   return {
     entity,
-    staff,
     equipmentTypes,
-    subscriptions,
-    payments,
-    current: currentSubscription(subscriptions),
+    maxGyms: access.max_gyms,
     gyms: gymList.map((gym, index) => ({ ...gym, inventory: inventories[index] })),
-    requests: withEquipmentNames(requests, equipmentTypes),
+    requests,
   };
+}
+
+// Managers also get the subscription, which stays open when the rest is locked, and their team.
+export async function loadManagerData(entityId) {
+  const base = `/api/municipal-entities/${entityId}`;
+  const shared = await loadStaffData(entityId);
+  const [subscriptions, payments, plans, staff] = await Promise.all([
+    api.get(`${base}/subscriptions`),
+    api.get(`${base}/payments`),
+    api.get("/api/subscription-plans"),
+    api.get(`${base}/staff`),
+  ]);
+  return { ...shared, subscriptions, payments, plans, staff, current: currentSubscription(subscriptions) };
 }

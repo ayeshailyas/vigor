@@ -1,37 +1,23 @@
-import { useEffect } from "react";
-import { Outlet, useLocation } from "react-router-dom";
-import Navbar from "../components/Navbar";
+import { Outlet } from "react-router-dom";
 import Footer from "../components/Footer";
+import Navbar from "../components/Navbar";
 import SessionNotice from "../components/SessionNotice";
+import SkipLink from "../components/SkipLink";
+import { useScrollOnNavigate } from "../utils/useScrollOnNavigate";
 
-// Jump to #section links (like /#section) and start new pages at the top.
-function useScrollOnNavigate() {
-  const { pathname, hash } = useLocation();
-
-  useEffect(() => {
-    if (hash) {
-      document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth" });
-    } else {
-      window.scrollTo(0, 0);
-    }
-  }, [pathname, hash]);
-}
-
+// Everything except the dashboards: the public site, login, and members' own pages.
 export default function PublicLayout() {
   useScrollOnNavigate();
 
   return (
-    <div className="min-h-screen flex flex-col">
-
+    <div className="flex min-h-screen flex-col">
+      <SkipLink />
       <Navbar />
       <SessionNotice />
-
-      <main className="flex-1">
+      <main id="content" tabIndex={-1} className="flex-1 outline-none">
         <Outlet />
       </main>
-
       <Footer />
-
     </div>
   );
 }

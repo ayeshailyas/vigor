@@ -1,0 +1,4 @@
+# Only what the image needs, so .env can't end up in it.
+*
+!requirements.txt
+!*.py

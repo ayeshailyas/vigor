@@ -1,0 +1,57 @@
+/* Softens the street map so the gym pins stand out. */
+.gym-map .leaflet-tile-pane {
+  filter: saturate(0.45) brightness(1.06) contrast(0.92);
+}
+
+.gym-map .leaflet-container {
+  background: #e8eee6;
+  font-family: var(--font-sans);
+}
+
+.gym-pin svg {
+  display: block;
+  filter: drop-shadow(0 3px 3px rgb(20 45 28 / 0.35));
+  transform-origin: 50% 100%;
+  transition: transform 150ms ease;
+}
+
+.gym-pin:hover svg,
+.gym-pin:focus-visible svg {
+  transform: scale(1.15);
+}
+
+.gym-map .leaflet-popup-content-wrapper {
+  border-radius: 0.875rem;
+  box-shadow: 0 10px 30px rgb(20 45 28 / 0.2);
+}
+
+.gym-map .leaflet-bar {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 2px 8px rgb(20 45 28 / 0.12);
+}
+
+.gym-map .leaflet-bar a {
+  width: 2.25rem;
+  height: 2.25rem;
+  line-height: 2.25rem;
+  color: var(--color-primary);
+}
+
+.gym-cluster {
+  display: grid;
+  place-items: center;
+  border: 3px solid #fff;
+  border-radius: 9999px;
+  background: var(--color-primary);
+  box-shadow: 0 3px 8px rgb(20 45 28 / 0.35);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.gym-cluster:hover,
+.gym-cluster:focus-visible {
+  background: var(--color-success);
+}

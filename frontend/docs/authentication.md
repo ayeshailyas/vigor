@@ -48,16 +48,17 @@ All paths are inside `frontend/src/`.
 | `pages/account/Settings.jsx` | Edits name and email, changes the password, and deactivates the account |
 | `pages/auth/Register.jsx` | Registration form and its error messages |
 | `components/PasswordChecklist.jsx` | Password rules that tick off as the user types |
-| `components/LogoutButton.jsx` | Logs out and goes to the home page |
+| `components/AccountMenu.jsx` | Settings and Log out, the same for every role |
 | `components/SessionNotice.jsx` | Banner explaining why the user was signed out |
 | `components/RequireRole.jsx` | Limits routes to one role, or to anyone signed in |
 | `components/RequireOwnPassword.jsx` | Sends people with a temporary password to `/choose-password` |
 | `components/PasswordForm.jsx` | The password form used by both pages |
-| `components/dashboard/AccountManager.jsx` | Lists accounts, with adding, resetting passwords, and deactivating |
+| `components/dashboard/AccountManager.jsx` | Lists accounts, with adding on the page. **Manage** opens `AccountActions` under an account, to reset its password, change whether it's a manager, or deactivate it |
+| `pages/admin/Onboarding.jsx` | Also creates a new city's first manager and resets their temporary password |
 | `components/dashboard/TemporaryPasswordDialog.jsx` | Shows a new temporary password once |
-| `components/GuestOnly.jsx` | Wraps `/login` and `/register`, and redirects signed-in users |
+| `components/GuestOnly.jsx` | Wraps `/`, `/login`, and `/register`, and redirects signed-in users |
 | `context/AuthProvider.jsx` | Holds the session and the auth actions |
-| `context/auth.js` | `AuthContext`, the `useAuth()` hook, and `dashboardPath()`, which maps a role to its dashboard |
+| `context/auth.js` | `AuthContext`, the `useAuth()` hook, `dashboardPath()`, which maps a role to its dashboard, and `settingsPath()` |
 | `services/auth.js` | Calls to the auth endpoints |
 | `services/api.js` | Shared API client: sends the access token, renews it after a 401, and turns failures into `ApiError` |
 | `services/session.js` | Holds the access token in memory and the session marker |
@@ -94,7 +95,7 @@ Registration always creates a `Member`. The request can't choose a role. See [Ac
 | `updateProfile({ first_name, last_name, email })` | Saves the user's details. Throws `ApiError` on failure |
 | `logout()` | Clears the session |
 | `notice`, `dismissNotice()` | Message shown by `SessionNotice` |
-| `loggedOut` | `true` after the user logs out, so guarded pages go to `/` instead of `/login` |
+| `loggedOutTo` | Set when someone logs out: where pages that need an account send them, so the next login doesn't return to their page |
 
 Using it in a component:
 
@@ -118,7 +119,9 @@ return <p>Hi, {user.first_name}</p>;
 - If the session has ended (401 or 403), the user is signed out.
 - If the backend can't be reached or returns a 5xx error, the user appears signed out but the marker and cookie are kept, so refreshing the page can restore the session.
 
-**Logout:** the app signs out immediately and goes to `/`, then asks the backend to end the session and remove the cookie. JavaScript can't remove an `HttpOnly` cookie itself. If the request fails, the user sees a message and the app retries on the next page load.
+**Logout:** the app signs out immediately, then asks the backend to end the session and remove the cookie. JavaScript can't remove an `HttpOnly` cookie itself. If the request fails, the user sees a message and the app retries on the next page load.
+
+Members stay where they are if the page is public. Staff, admins, and members on their own pages go to `/login`. Deactivating an account goes to `/`.
 
 **Other tabs:** logging in or out in one tab updates the others through the browser's `storage` event on `vigor.session`.
 
@@ -130,7 +133,7 @@ Only members can register. Everyone else gets an account from someone who is all
 |---|---|
 | First admin | `python create_admin.py`, run once from `backend/` |
 | Other admins | Any admin, at `/admin/admins` |
-| Managers and staff | Admins for any city, at `/admin/municipalities`. Managers for their own city, at `/staff/team` |
+| Managers and staff | Admins for any city, on its page at `/admin/municipalities/:id`. Managers for their own city, at `/staff/team` |
 
 A manager is a `Staff` account with `is_manager` set. Managers can't see other cities' accounts or create admins. Nobody can deactivate, reset, or demote themselves, so the last admin can't be removed.
 
@@ -176,12 +179,11 @@ These checks confirm that an email looks valid, not that the address exists.
 
 | Route | Who can view it | Everyone else |
 |---|---|---|
-| `/`, `/gyms`, `/gyms/:id`, `/for-cities` | Everyone, no login needed | – |
-| `/login`, `/register` | Signed-out visitors | Redirected as described below |
+| `/gyms`, `/gyms/:id`, `/gyms/:id/check-in`, `/for-cities` | Everyone, no login needed | – |
+| `/`, `/login`, `/register` | Signed-out visitors | Redirected as described below |
 | `/choose-password` | Anyone with a temporary password | `/login`, or their landing page |
-| `/account/settings` | Anyone signed in | `/login` |
-| `/account`, `/account/reviews`, `/account/requests` | Members | Staff and admins: `/account/settings` |
-| `/staff/team` | Managers | Other staff: `/staff` |
+| `/account` and its subpages | Members | Signed out: `/login`. Staff and admins: their settings |
+| `/staff/subscription`, `/staff/team` | Managers | Other staff: `/staff` |
 | `/staff` and its other subpages | Staff | Signed out: `/login`. Other roles: their own page |
 | `/admin` and its subpages | Admin | Signed out: `/login`. Other roles: their own page |
 
@@ -189,11 +191,11 @@ After signing in:
 
 | Role | Goes to |
 |---|---|
-| Member | The page they were on before, or `/gyms` if there isn't one |
-| Staff | `/staff` |
-| Admin | `/admin` |
+| Member | The gym, check-in, or account page they came from. `/account` if they logged in from Home. Otherwise `/gyms`, including after signing up from Home |
+| Staff | The `/staff` page they came from, or `/staff` |
+| Admin | The `/admin` page they came from, or `/admin` |
 
-Links to `/login` pass `state={loginState(location)}` so members can return to their page. Use the same helper for any new login link.
+They come from a page either by choosing a login link or by being sent to `/login` when the page needs it, such as after a session expires. Links to `/login` and `/register` pass `state={loginState(location)}`, and any new one should too. `returnsTo` in `utils/authRedirect.js` lists the pages each role returns to.
 
 To protect a new page, nest its route:
 
@@ -238,7 +240,7 @@ The app calls `/api/...` on its own address, and that path is forwarded to the b
 
 Otherwise the cookie would belong to another site, and browsers such as Safari could block it.
 
-The backend also checks the `Origin` of refresh and logout requests. Every address that serves the app must be in the backend's `CORS_ORIGINS`, including any Vercel preview address you want logins to work on.
+The backend also checks the `Origin` of refresh and logout requests. Every address that serves the app must be in the backend's `CORS_ORIGINS`, including any Vercel preview address you want logins to work on. The exception is `npm run dev -- --host`: the dev server passes requests from its network address on as `http://localhost:5173`, so logins work when you test on a phone.
 
 ## Error messages
 
@@ -261,4 +263,5 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **An idle page doesn't notice that its session ended** until it makes a request that needs login.
 - **There's no "Forgot password?" link.** It needs an email service. Until then, an admin or manager resets passwords for staff. Members have no page for this, but an admin can call the reset endpoint.
 - **Deactivated accounts can't be reactivated** from the app, and their email can't be used for a new account.
+- **An expired or cancelled subscription only blocks staff on screen.** The backend still accepts their requests.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.

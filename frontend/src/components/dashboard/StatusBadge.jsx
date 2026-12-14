@@ -15,16 +15,17 @@ const styles = {
   New: info,
   Approved: good,
   Declined: neutral,
+  // Gyms
+  Open: good,
+  Closed: neutral,
   // Subscriptions
   Active: good,
-  Suspended: bad,
-  Expired: neutral,
-  "No subscription": neutral,
-  // Payments
-  Successful: good,
-  Overdue: bad,
-  Failed: bad,
-  Refunded: neutral,
+  Expired: bad,
+  Inactive: neutral,
+  "Due soon": waiting,
+  // Invoices
+  Unpaid: waiting,
+  Paid: good,
   // Equipment condition
   Good: good,
   Fair: info,

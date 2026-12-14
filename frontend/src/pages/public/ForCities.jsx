@@ -9,9 +9,11 @@ import TextArea from "../../components/dashboard/TextArea";
 import { siteInfo } from "../../data/siteInfo";
 import { api } from "../../services/api";
 import { formatMoney } from "../../utils/format";
+import { gymLimit } from "../../utils/plans";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 const benefits = [
-  { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your employees track each repair until it's done." },
+  { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your staff track each repair until it's done." },
   { icon: ClipboardList, title: "Know what you have", text: "Keep one list of the equipment at every gym and what condition it's in." },
   { icon: CreditCard, title: "Free for residents", text: "Your city pays one monthly price. Residents never pay to use Vigor." },
 ];
@@ -37,6 +39,7 @@ function RequestDialog({ plan, onSent, onClose }) {
 }
 
 export default function ForCities() {
+  usePageTitle("For cities");
   const [plans, setPlans] = useState(null);
   const [failed, setFailed] = useState(false);
   const [requesting, setRequesting] = useState(null);
@@ -76,7 +79,7 @@ export default function ForCities() {
       <section className="border-t border-border bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
           <h2 className="text-3xl font-bold text-primary">City plans</h2>
-          <p className="mt-2 text-muted">Send a request and we'll set up your city and your employees' accounts.</p>
+          <p className="mt-2 text-muted">Send a request and we'll set up your city and your staff's accounts.</p>
 
           <div role="status">
             {sent && (
@@ -88,7 +91,7 @@ export default function ForCities() {
           {failed && <div className="mt-8"><ErrorMessage message="Couldn't load the plans. You can still email us about pricing." /></div>}
           {!plans && !failed && <LoadingSpinner />}
           {plans && (
-            <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className={`mt-8 grid gap-6 md:grid-cols-2 ${plans.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
               {plans.map((plan) => (
                 <article key={plan.plan_id} className="flex flex-col rounded-xl border border-border bg-background p-6">
                   <h3 className="text-xl font-bold text-primary">{plan.plan_name}</h3>
@@ -96,7 +99,8 @@ export default function ForCities() {
                     <span className="text-3xl font-bold">{formatMoney(plan.monthly_price)}</span>
                     <span className="text-sm text-muted"> / month</span>
                   </p>
-                  <p className="mt-3 flex-1 text-muted">{plan.description}</p>
+                  <p className="mt-3 font-medium">{gymLimit(plan.max_gyms)}</p>
+                  <p className="mt-2 flex-1 text-muted">{plan.description}</p>
                   <button
                     type="button"
                     onClick={() => setRequesting(plan)}
@@ -111,7 +115,7 @@ export default function ForCities() {
 
           <p className="mt-8 text-sm text-muted">
             Have questions first? <a href={`mailto:${siteInfo.email}`} className="font-semibold text-primary underline">Email us</a>.
-            {" "}City already on Vigor? <Link to="/login" className="font-semibold text-primary underline">Employee log in</Link>.
+            {" "}City already on Vigor? <Link to="/login" className="font-semibold text-primary underline">Staff log in</Link>.
           </p>
         </div>
       </section>

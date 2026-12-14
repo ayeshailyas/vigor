@@ -63,6 +63,40 @@ REST API for the **Vigor** outdoor gym management platform, built with **FastAPI
 
 ---
 
+## Running with Docker
+
+The image installs the dependencies and copies only the Python files, so `.env` is never in it. From `backend/`:
+
+```bash
+docker build -t vigor-api .
+docker run --rm -p 8000:10000 --env-file .env -e DB_HOST=host.docker.internal vigor-api
+```
+
+`host.docker.internal` is your own computer, for a MySQL that runs there. Leave that setting out for a hosted database.
+
+---
+
+## Deploying on Render
+
+1. Run any new files in `database/migrations/` on the production database first. See [database/README.md](../database/README.md).
+2. Create a **Web Service** from this repository, with **Language** set to Docker and **Root Directory** set to `backend`. To switch an existing service, use **Settings > Build > Source > Edit** and choose the Docker runtime, then clear any **Docker Command**, so the one in the `Dockerfile` is used. Its address and environment variables stay the same.
+3. Set **Health Check Path** to `/api/health`.
+4. Set the environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | The production database |
+   | `DB_SSL` | `true` |
+   | `DB_SSL_CA` | Only if the database has its own certificate: add it as a secret file and use `/etc/secrets/<filename>` |
+   | `DB_CONNECTION_LIMIT` | Optional, 10 by default. Lower it if the database allows fewer connections |
+   | `JWT_SECRET` | A long random value, such as from `openssl rand -hex 32`. Changing it logs everyone out |
+   | `CORS_ORIGINS` | The frontend's address, with `https://` and no slash at the end |
+
+   Render sets `PORT` itself.
+5. If the service's address is new, update the first rewrite in `frontend/vercel.json`.
+
+---
+
 ## Authentication & Authorization
 
 - **Access token:** a JWT that lasts 15 minutes. `POST /api/auth/register`, `/login`, and `/refresh` return it as `{"token": "<jwt>", "user": { ... }}`.
@@ -100,7 +134,7 @@ Full schemas and live request testing are available at `/docs`.
 3. **Outdoor Gyms** — public search & filtering (name, address, entity, equipment, minimum rating, lat/lng radius), gym detail with ratings & maintenance summaries, and staff/admin CRUD.
 4. **Equipment & Inventory** — public catalog & gym inventory, admin equipment type management, and staff-scoped inventory CRUD.
 5. **Reviews** — public gym reviews, member review history, and member CRUD (one review per user per gym).
-6. **Maintenance** — member issue submission & soft cancellation, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
+6. **Maintenance** — a public list for each gym with its update history, member issue submission & soft cancellation, updates from any member, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
 7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality). Also plan requests: cities ask for a plan publicly, and an admin approves (creating the municipality and a pending subscription) or declines.
-8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment confirmation (auto-activates pending subscriptions).
+8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment recording (adds a month and creates the next invoice) and undoing.
 9. **Check-ins** — member gym check-ins (one per gym per hour, otherwise `409`), member check-in history, and staff/admin gym check-in logs.

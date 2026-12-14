@@ -12,10 +12,10 @@ export default function Team() {
 
   return (
     <div>
-      <PageHeader title="Team" description={`Employee accounts for ${data.entity.entity_name}.`} />
+      <PageHeader title="Team" description={`Staff accounts for ${data.entity.entity_name}.`} />
       <Card>
         <AccountManager
-          title="Employees" noun="employee" accounts={data.staff} canHaveManagers
+          title="Staff" noun="staff member" accounts={data.staff} canHaveManagers
           path={`/api/municipal-entities/${data.entity.entity_id}/staff`} reload={reload}
         />
       </Card>

@@ -1,19 +1,28 @@
-import { Building2, CreditCard, Inbox, LayoutDashboard, QrCode, Receipt, Tags, Users, Wrench } from "lucide-react";
+import { Building2, ClipboardCheck, CreditCard, LayoutDashboard, QrCode, Tags, Users } from "lucide-react";
 import DashboardLayout from "./DashboardLayout";
 import { loadAdminData } from "../services/dashboardData";
+import { attentionCounts } from "../utils/attention";
 
-const links = [
-  { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/admin/requests", label: "Plan requests", icon: Inbox },
-  { to: "/admin/subscriptions", label: "Subscriptions", icon: CreditCard },
-  { to: "/admin/payments", label: "Payments", icon: Receipt },
-  { to: "/admin/plans", label: "Plans", icon: Tags },
-  { to: "/admin/municipalities", label: "Municipalities", icon: Building2 },
-  { to: "/admin/check-in-codes", label: "Check-in codes", icon: QrCode },
-  { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
-  { to: "/admin/admins", label: "Admins", icon: Users },
+const groups = [
+  { links: [{ to: "/admin", label: "Overview", icon: LayoutDashboard, end: true }] },
+  {
+    label: "Cities",
+    links: [
+      { to: "/admin/onboarding", label: "Onboarding", icon: ClipboardCheck },
+      { to: "/admin/municipalities", label: "Municipalities", icon: Building2 },
+      { to: "/admin/check-in", label: "Check-in installation", icon: QrCode },
+    ],
+  },
+  {
+    label: "Billing",
+    links: [
+      { to: "/admin/billing", label: "Billing", icon: CreditCard },
+      { to: "/admin/plans", label: "Plans", icon: Tags },
+    ],
+  },
+  { label: "Vigor team", links: [{ to: "/admin/admins", label: "Admins", icon: Users }] },
 ];
 
 export default function AdminLayout() {
-  return <DashboardLayout title="Admin dashboard" links={links} load={loadAdminData} />;
+  return <DashboardLayout title="Admin dashboard" groups={groups} load={loadAdminData} getCounts={attentionCounts} />;
 }

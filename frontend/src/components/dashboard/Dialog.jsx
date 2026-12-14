@@ -24,7 +24,7 @@ export default function Dialog({ title, busy = false, onClose, children }) {
     >
       <div className="flex items-start justify-between gap-4">
         <h2 id={titleId} className="text-xl font-bold text-primary">{title}</h2>
-        <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="text-muted hover:text-text">
+        <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="-m-1 shrink-0 rounded-md p-1 text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary">
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>

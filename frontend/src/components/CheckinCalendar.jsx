@@ -5,17 +5,27 @@ import { formatDate, isoDate } from "../utils/format";
 // Index is the number of check-ins that day, up to 3 or more.
 const shades = ["bg-border/60", "bg-secondary", "bg-[#15803D]", "bg-[#0B2E19]"];
 const shade = (count) => shades[Math.min(count, shades.length - 1)];
-// Bigger squares on phones, where the calendar scrolls sideways.
-const square = "block h-5 w-5 rounded-sm sm:h-3 sm:w-3";
 
-function monthLabel(week, previous) {
-  const month = week[0].getMonth();
-  return previous && previous[0].getMonth() !== month
-    ? week[0].toLocaleDateString(undefined, { month: "short" })
-    : "";
+const firstOfMonth = (week) => week?.find((date) => date.getDate() === 1);
+
+// Each month is named above the week its 1st falls in. The first week is named
+// too, unless the next label is right beside it.
+function monthLabel(weeks, index) {
+  const date = firstOfMonth(weeks[index]) ?? (index === 0 && !firstOfMonth(weeks[1]) ? weeks[0][0] : null);
+  return date ? date.toLocaleDateString(undefined, { month: "short" }) : "";
 }
 
-// A year of check-ins, one square per day and one column per week.
+// "Dec 4, 2026: Harbor Parallel Bars, Riverside Pull-up Park (2 check-ins)"
+function describe(day, gyms = []) {
+  const names = [...new Set(gyms)].map((name) => {
+    const visits = gyms.filter((gym) => gym === name).length;
+    return visits > 1 ? `${name} (${visits} check-ins)` : name;
+  });
+  return `${formatDate(day)}: ${names.join(", ") || "No check-ins"}`;
+}
+
+// A year of check-ins, one square per day and one column per week. Squares are
+// bigger on phones, where the calendar scrolls sideways.
 export default function CheckinCalendar({ checkins }) {
   const days = useMemo(() => groupByDay(checkins), [checkins]);
   const weeks = useMemo(() => calendarWeeks(), []);
@@ -36,33 +46,35 @@ export default function CheckinCalendar({ checkins }) {
   }
 
   const shown = hovered ?? selected;
-  const detail = shown && `${formatDate(shown)}: ${days.get(shown).join(", ")}`;
 
   return (
     <div>
       <div ref={scroller} className="overflow-x-auto pb-2">
-        <div className="flex w-max gap-1 sm:gap-[3px]">
+        <div className="flex w-max gap-1 sm:gap-[3px]" onPointerLeave={() => setHovered(null)}>
           {weeks.map((week, index) => (
-            <div key={isoDate(week[0])} className="grid w-5 content-start gap-1 sm:w-3 sm:gap-[3px]">
-              <span className="h-5 whitespace-nowrap text-xs text-muted" aria-hidden="true">
-                {monthLabel(week, weeks[index - 1])}
+            <div
+              key={isoDate(week[0])}
+              className="grid w-5 grid-cols-1 grid-rows-[repeat(8,1.25rem)] gap-1 sm:w-3 sm:grid-rows-[1.25rem_repeat(7,0.75rem)] sm:gap-[3px]"
+            >
+              <span className="row-start-1 whitespace-nowrap text-xs text-muted" aria-hidden="true">
+                {monthLabel(weeks, index)}
               </span>
               {week.map((date) => {
                 const day = isoDate(date);
                 const gyms = days.get(day);
-                return gyms ? (
+                return (
                   <button
                     key={day}
                     type="button"
-                    aria-label={`${formatDate(day)}: ${gyms.join(", ")}`}
+                    // Only days with a check-in are tab stops, so the keyboard doesn't have to pass all 365.
+                    tabIndex={gyms ? 0 : -1}
+                    aria-label={describe(day, gyms)}
                     aria-pressed={selected === day}
                     onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(day); }}
-                    onPointerLeave={() => setHovered(null)}
                     onClick={() => toggle(day)}
-                    className={`${square} ${shade(gyms.length)} outline-offset-1 focus-visible:outline-2 ${selected === day ? "outline-2 outline-text" : ""}`}
+                    style={{ gridRowStart: date.getDay() + 2 }}
+                    className={`rounded-sm ${shade(gyms?.length ?? 0)} -outline-offset-1 hover:outline-1 focus-visible:outline-2 ${selected === day ? "outline-2 outline-text" : ""}`}
                   />
-                ) : (
-                  <span key={day} className={`${square} ${shade(0)}`} />
                 );
               })}
             </div>
@@ -70,17 +82,9 @@ export default function CheckinCalendar({ checkins }) {
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-muted">
-        <p className="min-w-0 wrap-anywhere">{detail ?? "Select a green square to see where you went."}</p>
-        <div className="flex items-center gap-3 text-xs">
-          <span>Check-ins a day:</span>
-          {["0", "1", "2", "3+"].map((label, count) => (
-            <span key={label} className="flex items-center gap-1">
-              <span className={`h-3 w-3 rounded-sm ${shade(count)}`} aria-hidden="true" /> {label}
-            </span>
-          ))}
-        </div>
-      </div>
+      <p className="mt-2 min-h-5 text-sm text-muted wrap-anywhere">
+        {shown ? describe(shown, days.get(shown)) : "Select a day to see where you went."}
+      </p>
     </div>
   );
 }

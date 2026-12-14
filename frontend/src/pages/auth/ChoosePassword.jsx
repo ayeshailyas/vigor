@@ -3,9 +3,11 @@ import Card from "../../components/Card";
 import PasswordForm from "../../components/PasswordForm";
 import { useAuth } from "../../context/auth";
 import { landingPage } from "../../utils/authRedirect";
+import { usePageTitle } from "../../utils/usePageTitle";
 
 // Where people with a temporary password stay until they replace it.
 export default function ChoosePassword() {
+  usePageTitle("Choose your password");
   const { user } = useAuth();
   if (!user.must_change_password) return <Navigate to={landingPage(user)} replace />;
 

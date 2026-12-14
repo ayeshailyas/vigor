@@ -352,10 +352,11 @@ ORDER BY mr.request_status;
 
 -- Status history of a request.
 -- Params: request_id
-SELECT mu.update_id, mu.request_id, mu.user_id, u.first_name, u.last_name,
+SELECT mu.update_id, mu.request_id, mu.user_id, u.first_name, u.last_name, e.entity_name,
        mu.previous_status, mu.new_status, mu.status_notes, mu.created_at
 FROM MaintenanceUpdates mu
 JOIN Users u ON u.user_id = mu.user_id
+LEFT JOIN MunicipalEntities e ON e.entity_id = u.entity_id
 WHERE mu.request_id = ?
 ORDER BY mu.created_at, mu.update_id;
 
@@ -369,13 +370,14 @@ WHERE mr.request_id = ? AND g.entity_id = ?
 FOR UPDATE OF mr;
 
 -- Step 2: update. resolved_at is set only for Resolved and cleared otherwise (reopening clears it).
+-- A note added to a resolved request keeps the first resolved_at.
 -- Cancelled requests cannot be changed by staff. The backend validates the new status first.
 -- Params: request_status, status_notes, request_status, request_id, entity_id
 UPDATE MaintenanceRequests mr
 JOIN OutdoorGyms g ON g.gym_id = mr.gym_id
 SET mr.request_status = ?,
     mr.status_notes   = ?,
-    mr.resolved_at    = CASE WHEN ? = 'Resolved' THEN CURRENT_TIMESTAMP ELSE NULL END
+    mr.resolved_at    = CASE WHEN ? = 'Resolved' THEN COALESCE(mr.resolved_at, CURRENT_TIMESTAMP) END
 WHERE mr.request_id = ?
   AND g.entity_id = ?
   AND mr.request_status <> 'Cancelled';
@@ -409,25 +411,25 @@ VALUES (?, ?, ?, 'Cancelled', 'Cancelled by the member.');
 -- ============================================================================
 
 -- Active plans.
-SELECT plan_id, plan_name, monthly_price, description
+SELECT plan_id, plan_name, monthly_price, max_gyms, description
 FROM SubscriptionPlans
 WHERE is_active = TRUE
 ORDER BY monthly_price;
 
 -- Params: plan_id
-SELECT plan_id, plan_name, monthly_price, description, is_active
+SELECT plan_id, plan_name, monthly_price, max_gyms, description, is_active
 FROM SubscriptionPlans
 WHERE plan_id = ?;
 
 -- Admin creates a plan.
--- Params: plan_name, monthly_price, description
-INSERT INTO SubscriptionPlans (plan_name, monthly_price, description)
-VALUES (?, ?, ?);
+-- Params: plan_name, monthly_price, max_gyms (NULL for no limit), description
+INSERT INTO SubscriptionPlans (plan_name, monthly_price, max_gyms, description)
+VALUES (?, ?, ?, ?);
 
 -- Admin updates a plan or activates/deactivates it. Existing subscriptions keep their stored price.
--- Params: plan_name, monthly_price, description, is_active, plan_id
+-- Params: plan_name, monthly_price, max_gyms, description, is_active, plan_id
 UPDATE SubscriptionPlans
-SET plan_name = ?, monthly_price = ?, description = ?, is_active = ?
+SET plan_name = ?, monthly_price = ?, max_gyms = ?, description = ?, is_active = ?
 WHERE plan_id = ?;
 
 -- Create a subscription as Pending. Copies the plan's current price; inactive plans insert 0 rows.
@@ -470,6 +472,14 @@ WHERE subscription_id = ?;
 UPDATE MunicipalSubscriptions
 SET subscription_status = 'Cancelled', end_date = GREATEST(start_date, CURRENT_DATE())
 WHERE subscription_id = ? AND subscription_status IN ('Pending', 'Active', 'Suspended');
+
+-- Change plan (manager or admin): run in ONE transaction. The backend first checks the plan is offered
+-- and has room for the city's open gyms, then cancels the active subscription with the query above.
+-- Params: entity_id, plan_id
+INSERT INTO MunicipalSubscriptions (entity_id, plan_id, monthly_price, start_date, subscription_status)
+SELECT ?, p.plan_id, p.monthly_price, CURRENT_DATE(), 'Active'
+FROM SubscriptionPlans p
+WHERE p.plan_id = ? AND p.is_active = TRUE;
 
 -- ============================================================================
 -- 8. Payments
@@ -574,3 +584,14 @@ FROM OutdoorGyms g
 LEFT JOIN Checkins c ON c.gym_id = g.gym_id
 WHERE g.gym_id = ?
 GROUP BY g.gym_id;
+
+-- Active gyms with the most check-ins this month.
+-- Params: limit
+SELECT g.gym_id, g.gym_name, COUNT(*) AS checkins
+FROM Checkins c
+JOIN OutdoorGyms g ON g.gym_id = c.gym_id
+WHERE g.is_active = TRUE
+  AND c.checked_in_at >= CURDATE() - INTERVAL DAYOFMONTH(CURDATE()) - 1 DAY
+GROUP BY g.gym_id, g.gym_name
+ORDER BY checkins DESC, g.gym_name
+LIMIT ?;
