@@ -1,153 +1,145 @@
 import Input from "../Input";
 import FormDialog from "./FormDialog";
-import OptionDialog from "./OptionDialog";
 import Select from "./Select";
 import { api } from "../../services/api";
-import { billingPeriod, formatMoney, isoDate } from "../../utils/format";
+import { billingPeriod, formatDate, formatMoney, isoDate } from "../../utils/format";
+import { gymLimit } from "../../utils/plans";
 
-export function NewSubscriptionDialog({ entity, plans, onSaved, onClose }) {
-  async function create({ plan, start_date }) {
-    await api.post(`/api/municipal-entities/${entity.entity_id}/subscriptions`, { plan_id: Number(plan), start_date });
-    await onSaved();
-  }
+// The plans a city can move to. Ones with room for fewer gyms than it has open can't be chosen.
+function PlanDialog({ entity, plans, label, children, ...dialog }) {
+  const openGyms = entity.gyms.filter((gym) => gym.is_active).length;
+  const options = plans.map((plan) => {
+    const tooSmall = Boolean(plan.max_gyms) && openGyms > plan.max_gyms;
+    const text = `${plan.plan_name} · ${formatMoney(plan.monthly_price)}/month · ${gymLimit(plan.max_gyms)}`;
+    return { value: String(plan.plan_id), label: tooSmall ? `${text} (too small)` : text, disabled: tooSmall };
+  });
 
   return (
-    <FormDialog
-      title={`New subscription for ${entity.entity_name}`} submitLabel="Create subscription"
-      submitDisabled={!plans.length} onSubmit={create} onClose={onClose}
-    >
-      <Select
-        label="Plan" name="plan"
-        options={plans.map((plan) => ({
-          value: String(plan.plan_id),
-          label: `${plan.plan_name} · ${formatMoney(plan.monthly_price)}/month`,
-        }))}
-      />
-      <Input label="Start date" name="start_date" type="date" defaultValue={isoDate()} required />
-      <p className="text-sm text-muted">
-        It starts as Pending and becomes active when you mark its first charge paid.
-      </p>
+    <FormDialog submitDisabled={options.every((option) => option.disabled)} {...dialog}>
+      <p className="text-sm">{entity.entity_name} has {openGyms} open {openGyms === 1 ? "gym" : "gyms"}.</p>
+      <Select label={label} name="plan" defaultValue={options.find((option) => !option.disabled)?.value} options={options} />
+      {children}
     </FormDialog>
   );
 }
 
-export function NewChargeDialog({ subscription, onSaved, onClose }) {
-  const today = new Date();
+// Records that a city paid its next invoice, which adds a month to its subscription.
+export function RecordPaymentDialog({ subscription, invoice, onSaved, onClose }) {
+  const status = subscription.subscription_status;
 
-  async function create({ amount, billing_period_start, billing_period_end }) {
-    await api.post(`/api/subscriptions/${subscription.subscription_id}/payments`, {
-      amount: Number(amount),
-      payment_status: "Pending",
-      billing_period_start,
-      billing_period_end,
+  async function record({ received_on, transaction_reference }) {
+    await api.patch(`/api/payments/${invoice.payment_id}`, {
+      payment_status: "Successful",
+      // Noon local time, so the date stays in the right month in any time zone.
+      payment_date: new Date(`${received_on}T12:00:00`).toISOString(),
+      transaction_reference: transaction_reference || null,
     });
     await onSaved();
   }
 
   return (
-    <FormDialog title={`Charge ${subscription.entity_name}`} submitLabel="Add charge" onSubmit={create} onClose={onClose}>
-      <p className="text-sm">{subscription.plan_name} plan · {formatMoney(subscription.monthly_price)}/month</p>
-      <Input
-        label="Amount (USD)" name="amount" type="number" min="0" step="0.01"
-        defaultValue={Number(subscription.monthly_price).toFixed(2)} required
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          label="Period start" name="billing_period_start" type="date" required
-          defaultValue={isoDate(new Date(today.getFullYear(), today.getMonth(), 1))}
-        />
-        <Input
-          label="Period end" name="billing_period_end" type="date" required
-          defaultValue={isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0))}
-        />
-      </div>
+    <FormDialog title={`Record ${subscription.entity_name}'s payment`} submitLabel="Record payment" onSubmit={record} onClose={onClose}>
+      <p><span className="text-2xl font-bold">{formatMoney(invoice.amount, invoice.currency)}</span> <span className="text-sm text-muted">{subscription.plan_name} plan, one month</span></p>
+      <Input label="Date received" name="received_on" type="date" defaultValue={isoDate()} max={isoDate()} required />
+      <Input label="Reference (optional)" name="transaction_reference" maxLength={255} placeholder="Check or transfer number" />
       <p className="text-sm text-muted">
-        This records the charge as unpaid, and the city's managers see it on their Subscription page. Vigor doesn't send an invoice, so send it yourself, then mark the charge paid once the money arrives.
+        {status === "Active"
+          ? `This pays for ${billingPeriod(invoice)} and creates the next invoice.`
+          : `Their dashboard opens right away. The month starts today${status === "Expired" ? ", not when the last one ended" : ""}.`}
       </p>
     </FormDialog>
   );
 }
 
-const paymentChanges = {
-  Successful: "Mark as paid",
-  Failed: "Mark as failed",
-  Refunded: "Mark as refunded",
-};
-
-// Moves a payment to `status`: "Successful", "Failed", or "Refunded".
-export function PaymentDialog({ payment, status, onSaved, onClose }) {
-  const isPaid = status === "Successful";
-
-  async function update({ received_on, transaction_reference }) {
-    const body = { payment_status: status };
-    if (isPaid) {
-      // Noon local time, so the date stays in the right month in any time zone.
-      body.payment_date = new Date(`${received_on}T12:00:00`).toISOString();
-      if (transaction_reference) body.transaction_reference = transaction_reference;
-    }
-    await api.patch(`/api/payments/${payment.payment_id}`, body);
+export function UndoPaymentDialog({ payment, onSaved, onClose }) {
+  async function undo() {
+    await api.patch(`/api/payments/${payment.payment_id}`, { payment_status: "Pending" });
     await onSaved();
   }
 
   return (
-    <FormDialog title={`${paymentChanges[status]}?`} submitLabel={paymentChanges[status]} danger={!isPaid} onSubmit={update} onClose={onClose}>
-      <p className="text-sm">
-        {payment.entity_name} · {formatMoney(payment.amount, payment.currency)} · {billingPeriod(payment)}
-      </p>
-      {isPaid && (
-        <>
-          <Input label="Date received" name="received_on" type="date" defaultValue={isoDate()} max={isoDate()} required />
-          <Input label="Transaction reference (optional)" name="transaction_reference" maxLength={255} />
-        </>
-      )}
+    <FormDialog title="Undo this payment?" submitLabel="Undo payment" danger onSubmit={undo} onClose={onClose}>
+      <p className="text-sm">{payment.entity_name} · {formatMoney(payment.amount, payment.currency)} · {billingPeriod(payment)}</p>
       <p className="text-sm text-muted">
-        {isPaid && payment.subscription_status === "Pending"
-          ? "This also activates their pending subscription."
-          : "This only updates Vigor's records. It doesn't move any money."}
+        For payments recorded by mistake. The invoice goes back to unpaid and the month it added is taken off, which can close their dashboard.
       </p>
     </FormDialog>
   );
 }
 
-const statusChanges = [
-  {
-    label: "Activate without payment",
-    from: ["Pending"],
-    status: "Active",
-    text: "For special arrangements. Normally the first payment activates it.",
-  },
-  {
-    label: "Suspend",
-    from: ["Active"],
-    status: "Suspended",
-    text: "A pause you can undo, for example while a payment is late. It stops counting toward monthly revenue, and locks the dashboard. Managers can still see the Subscription page.",
-  },
-  { label: "Resume", from: ["Suspended"], status: "Active", text: "Ends the pause. Staff get their dashboard back." },
-  {
-    label: "Cancel subscription",
-    from: ["Pending", "Active", "Suspended"],
-    danger: true,
-    text: "Ends it today, for good, and staff lose access to their dashboard. To switch plans or come back, cancel this one and add a new subscription.",
-  },
-];
+export function ChangePlanDialog({ entity, plans, onSaved, onClose }) {
+  const { current } = entity;
 
-export function SubscriptionStatusDialog({ subscription, onSaved, onClose }) {
-  const path = `/api/subscriptions/${subscription.subscription_id}`;
-  const options = statusChanges
-    .filter((change) => change.from.includes(subscription.subscription_status))
-    .map((change) => ({
-      ...change,
-      onSubmit: async () => {
-        // Cancelling has its own endpoint, which also sets the end date.
-        if (change.status) await api.patch(`${path}/status`, { subscription_status: change.status });
-        else await api.delete(path);
-        await onSaved();
-      },
-    }));
+  async function change({ plan }) {
+    await api.put(`/api/municipal-entities/${entity.entity_id}/subscription`, { plan_id: Number(plan) });
+    await onSaved();
+  }
 
   return (
-    <OptionDialog title={`Change ${subscription.entity_name}'s subscription`} options={options} onClose={onClose}>
-      <p className="text-sm">{subscription.plan_name} plan · currently {subscription.subscription_status.toLowerCase()}</p>
-    </OptionDialog>
+    <PlanDialog
+      title={`Change ${entity.entity_name}'s plan`} submitLabel="Change plan" label="New plan" entity={entity}
+      plans={plans.filter((plan) => plan.is_active && plan.plan_id !== current.plan_id)} onSubmit={change} onClose={onClose}
+    >
+      <p className="text-sm text-muted">
+        They're on {current.plan_name} at {formatMoney(current.monthly_price)} a month. The new gym limit applies today, and the new price from the next payment.
+      </p>
+    </PlanDialog>
+  );
+}
+
+// For managers too. Before the first payment it cancels the setup, which only admins can do.
+export function CancelSubscriptionDialog({ subscription, onSaved, onClose }) {
+  const status = subscription.subscription_status;
+  const text = {
+    Pending: "Their invoice is removed. You can start a new subscription for them later.",
+    Expired: "It's already expired, so the dashboard stays closed. The unpaid invoice is removed.",
+  }[status] ?? `It won't renew. The dashboard stays open until ${formatDate(subscription.end_date)}, and you can undo this until then. Gyms stay listed on Vigor afterwards, but members can't report problems there.`;
+
+  async function cancel() {
+    await api.delete(`/api/subscriptions/${subscription.subscription_id}`);
+    await onSaved();
+  }
+
+  return (
+    <FormDialog
+      title={status === "Pending" ? `Cancel ${subscription.entity_name}'s setup?` : "Cancel subscription?"}
+      submitLabel={status === "Pending" ? "Cancel setup" : "Cancel subscription"} danger onSubmit={cancel} onClose={onClose}
+    >
+      <p className="text-sm">{subscription.entity_name} · {subscription.plan_name} plan</p>
+      <p className="text-sm text-muted">{text}</p>
+    </FormDialog>
+  );
+}
+
+export function ResumeSubscriptionDialog({ subscription, onSaved, onClose }) {
+  async function resume() {
+    await api.post(`/api/subscriptions/${subscription.subscription_id}/resume`);
+    await onSaved();
+  }
+
+  return (
+    <FormDialog title="Keep this subscription?" submitLabel="Keep subscription" onSubmit={resume} onClose={onClose}>
+      <p className="text-sm">{subscription.entity_name} · {subscription.plan_name} plan</p>
+      <p className="text-sm text-muted">
+        This undoes the cancellation. The next payment of {formatMoney(subscription.monthly_price)} is due by {formatDate(subscription.end_date)}.
+      </p>
+    </FormDialog>
+  );
+}
+
+// For a city whose last subscription has ended.
+export function StartSubscriptionDialog({ entity, plans, onSaved, onClose }) {
+  async function start({ plan }) {
+    await api.post(`/api/municipal-entities/${entity.entity_id}/subscriptions`, { plan_id: Number(plan) });
+    await onSaved();
+  }
+
+  return (
+    <PlanDialog
+      title={`Start a subscription for ${entity.entity_name}`} submitLabel="Create invoice" label="Plan" entity={entity}
+      plans={plans.filter((plan) => plan.is_active)} onSubmit={start} onClose={onClose}
+    >
+      <p className="text-sm text-muted">This creates their first invoice. Their dashboard opens when you record the payment.</p>
+    </PlanDialog>
   );
 }

@@ -62,6 +62,9 @@ export default function GymRequests({ gym, equipment, requests, error, onChange 
   const [reporting, setReporting] = useState(false);
   const isMember = user?.role === "Member";
   const userId = user?.user_id;
+  // The gym stays listed when its city's subscription ends, but no staff would see a report.
+  const paused = gym.takes_reports === 0;
+  const canReport = gym.is_active !== 0 && !paused;
 
   // The public list only has names, so ask which requests are theirs.
   const loadOwn = useCallback((signal) => (
@@ -94,12 +97,17 @@ export default function GymRequests({ gym, equipment, requests, error, onChange 
     <Card className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-primary">Maintenance</h2>
-        {isMember && equipment && !reporting && gym.is_active !== 0 && (
+        {isMember && equipment && !reporting && canReport && (
           <Button variant="outline" onClick={() => setReporting(true)}>Report a problem</Button>
         )}
       </div>
 
-      {!user && gym.is_active !== 0 && (
+      {paused && (
+        <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm">
+          This city isn't taking reports on Vigor right now, so details here may be out of date.
+        </p>
+      )}
+      {!user && canReport && (
         <p className="mt-3 text-sm text-muted">
           <Link to="/login" state={loginState(location)} className="font-semibold text-primary underline">Log in</Link> to report a problem or add an update.
         </p>
@@ -110,14 +118,14 @@ export default function GymRequests({ gym, equipment, requests, error, onChange 
         </p>
       )}
 
-      {reporting && <RequestForm equipment={equipment} onSave={send} onClose={() => setReporting(false)} />}
+      {reporting && canReport && <RequestForm equipment={equipment} onSave={send} onClose={() => setReporting(false)} />}
       {error && <div className="mt-4"><ErrorMessage message={`Couldn't load the latest maintenance requests. ${error}`} /></div>}
       {!requests && !error && <LoadingSpinner />}
       {requests && (
         <div className="mt-4">
           <RequestList
             requests={requests} isOwn={(request) => ownIds.includes(request.request_id)}
-            canUpdate={() => isMember && gym.is_active !== 0} onChange={reload}
+            canUpdate={() => isMember && canReport} onChange={reload}
           />
         </div>
       )}

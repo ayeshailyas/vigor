@@ -5,7 +5,8 @@ import PageHeader from "../../components/dashboard/PageHeader";
 import StatCard from "../../components/dashboard/StatCard";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import { useAuth } from "../../context/auth";
-import { daysAgo, equipmentName, isOpen, isOverdue } from "../../utils/format";
+import { isDueSoon, nextInvoice } from "../../utils/billing";
+import { daysAgo, equipmentName, formatDate, formatMoney, isOpen } from "../../utils/format";
 
 const MAX_ITEMS = 5;
 
@@ -17,8 +18,9 @@ export default function Overview() {
   const openGyms = gyms.filter((gym) => gym.is_active).length;
   const closedGyms = gyms.length - openGyms;
   const gymNote = [closedGyms > 0 && `${closedGyms} closed`, maxGyms && `Your plan allows ${maxGyms} open`].filter(Boolean).join(" · ");
-  // Only managers get payments.
-  const overdue = (data.payments ?? []).filter(isOverdue).length;
+  // Only managers get the subscription.
+  const { current } = data;
+  const cancelled = current?.subscription_status === "Cancelled";
 
   const waiting = requests.filter(isOpen).sort((a, b) => a.submitted_at.localeCompare(b.submitted_at));
 
@@ -26,11 +28,21 @@ export default function Overview() {
     <div className="grid gap-6">
       <div className="-mb-6"><PageHeader title={`Hi, ${user.first_name}`} tabTitle="Overview" description={entity.entity_name} /></div>
 
-      {overdue > 0 && (
+      {(cancelled || isDueSoon(current)) && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-4">
-          {overdue === 1 ? "A payment is" : `${overdue} payments are`} overdue.{" "}
-          <Link to="/staff/subscription" className="font-semibold text-primary underline">See payments</Link>
+          {cancelled
+            ? `Your subscription is cancelled, so this dashboard closes after ${formatDate(current.end_date)}.`
+            : `Your next payment of ${formatMoney(nextInvoice(current, data.payments)?.amount ?? current.monthly_price)} is due by ${formatDate(current.end_date)}.`}{" "}
+          <Link to="/staff/subscription" className="font-semibold text-primary underline">See subscription</Link>
         </p>
+      )}
+
+      {gyms.length === 0 && (
+        <Card>
+          <h2 className="text-xl font-bold text-primary">Add your first gym</h2>
+          <p className="mt-1 text-sm text-muted">It shows on Vigor's map as soon as you save it, and members can start reporting problems there.</p>
+          <Link to="/staff/gyms/new" className="mt-3 inline-block font-semibold text-primary underline">Add a gym</Link>
+        </Card>
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">

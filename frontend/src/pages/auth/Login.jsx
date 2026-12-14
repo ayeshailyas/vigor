@@ -16,8 +16,8 @@ const seedAccounts = import.meta.env.DEV ? {
     { label: "Admin", email: "avery.quinn@vigor.example" },
     { label: "Manager, New York City", email: "nina.brooks@nycfitness.example" },
     { label: "Staff, New York City", email: "marcus.bell@nycfitness.example" },
-    { label: "Manager, Rivermark (overdue payment)", email: "priya.shah@rivermark.example" },
-    { label: "Staff, Cedar Hollow (inactive subscription)", email: "luis.ortega@cedarhollow.example" },
+    { label: "Manager, Rivermark (payment due soon)", email: "priya.shah@rivermark.example" },
+    { label: "Staff, Cedar Hollow (expired subscription)", email: "luis.ortega@cedarhollow.example" },
     { label: "Member", email: "maya.chen@example.com" },
   ],
 } : null;

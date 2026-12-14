@@ -1,7 +1,7 @@
 import os
 import math
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error
@@ -73,8 +73,49 @@ def parse_max_gyms(value):
         )
     return value
 
+# Whether a city's dashboard is open, for a MunicipalSubscriptions row called s. A city pays
+# for a month at a time, and end_date is the last day it has paid for. A cancelled
+# subscription stays open until then. One cancelled before it started has no end_date.
+SUBSCRIPTION_IS_OPEN = """(
+    (s.subscription_status = 'Active' AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE()))
+    OR (s.subscription_status = 'Cancelled' AND s.end_date >= CURRENT_DATE())
+)"""
+
+# Whether staff can see new problem reports, for an OutdoorGyms row called g. Gyms stay
+# listed when their city's subscription ends, but nobody is there to answer.
+GYM_TAKES_REPORTS = f"""EXISTS (
+    SELECT 1 FROM MunicipalSubscriptions s
+    WHERE s.entity_id = g.entity_id AND {SUBSCRIPTION_IS_OPEN}
+)"""
+
+def assert_gym_takes_reports(cursor, gym_id: int):
+    cursor.execute(
+        f"SELECT {GYM_TAKES_REPORTS} AS takes_reports FROM OutdoorGyms g WHERE g.gym_id = %s",
+        (gym_id,),
+    )
+    gym = cursor.fetchone()
+    if gym and not gym["takes_reports"]:
+        raise HTTPException(
+            status_code=409, detail="This city isn't taking reports on Vigor right now"
+        )
+
+def get_open_plan(cursor, entity_id: int) -> dict | None:
+    """The plan a city's open subscription is on, or None when its dashboard is closed."""
+    cursor.execute(
+        f"""
+        SELECT p.plan_name, p.max_gyms
+        FROM MunicipalSubscriptions s
+        JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
+        WHERE s.entity_id = %s AND {SUBSCRIPTION_IS_OPEN}
+        ORDER BY s.subscription_id DESC
+        LIMIT 1
+        """,
+        (entity_id,),
+    )
+    return cursor.fetchone()
+
 def assert_room_for_gym(cursor, entity_id: int):
-    """Refuses another open gym when the city's active plan is full.
+    """Refuses another open gym when the city's plan is full.
 
     Call it in the same transaction as the change. Locking the city makes two
     requests at once take turns, so they can't both use the last place.
@@ -84,16 +125,7 @@ def assert_room_for_gym(cursor, entity_id: int):
         (entity_id,),
     )
     cursor.fetchone()
-    cursor.execute(
-        """
-        SELECT p.plan_name, p.max_gyms
-        FROM MunicipalSubscriptions s
-        JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
-        WHERE s.entity_id = %s AND s.subscription_status = 'Active'
-        """,
-        (entity_id,),
-    )
-    plan = cursor.fetchone()
+    plan = get_open_plan(cursor, entity_id)
     if not plan or plan["max_gyms"] is None:
         return
 
@@ -799,16 +831,7 @@ def get_dashboard_access(
     """
     assert_entity_access(current_user, entity_id)
     with transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT p.max_gyms
-            FROM MunicipalSubscriptions s
-            JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
-            WHERE s.entity_id = %s AND s.subscription_status = 'Active'
-            """,
-            (entity_id,),
-        )
-        plan = cursor.fetchone()
+        plan = get_open_plan(cursor, entity_id)
         return {"is_open": plan is not None, "max_gyms": plan["max_gyms"] if plan else None}
 
 @app.post("/api/municipal-entities", status_code=201)
@@ -1153,12 +1176,13 @@ def list_entity_gyms(
 
 @app.get("/api/stats")
 def get_stats():
-    """Totals for the home page. Municipalities are those with an active subscription, at most one each."""
+    """Totals for the home page. Municipalities are those whose subscription is open."""
     with transaction() as cursor:
         cursor.execute(
-            """
+            f"""
             SELECT (SELECT COUNT(*) FROM OutdoorGyms WHERE is_active = TRUE) AS gyms,
-                   (SELECT COUNT(*) FROM MunicipalSubscriptions WHERE subscription_status = 'Active') AS municipalities,
+                   (SELECT COUNT(DISTINCT s.entity_id) FROM MunicipalSubscriptions s
+                    WHERE {SUBSCRIPTION_IS_OPEN}) AS municipalities,
                    (SELECT COUNT(*) FROM MaintenanceRequests WHERE request_status = 'Resolved') AS repairs
             """
         )
@@ -1199,9 +1223,10 @@ def get_gym(gym_id: int):
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """
+            f"""
             SELECT g.gym_id, g.entity_id, g.gym_name, g.address,
                    g.latitude, g.longitude, g.accessibility_info, g.image_url, g.is_active,
+                   {GYM_TAKES_REPORTS} AS takes_reports,
                    fn_get_gym_average_rating(g.gym_id) AS average_rating,
                    fn_get_gym_review_count(g.gym_id) AS total_reviews,
                    m.open_requests, m.resolved_requests
@@ -2031,6 +2056,7 @@ def create_maintenance_request(
     try:
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
+        assert_gym_takes_reports(cursor, gym_id)
         cursor.execute(
             """
             INSERT INTO MaintenanceRequests (gym_id, user_id, equipment_type_id, description)
@@ -2122,8 +2148,9 @@ def list_my_maintenance_requests(
 ):
     with transaction() as cursor:
         cursor.execute(
-            """
-            SELECT mr.request_id, mr.gym_id, g.gym_name, g.is_active, mr.equipment_type_id,
+            f"""
+            SELECT mr.request_id, mr.gym_id, g.gym_name, g.is_active,
+                   {GYM_TAKES_REPORTS} AS takes_reports, mr.equipment_type_id,
                    et.equipment_name, mr.description, mr.request_status,
                    mr.status_notes, mr.submitted_at, mr.resolved_at
             FROM MaintenanceRequests mr
@@ -2358,7 +2385,7 @@ def add_maintenance_request_update(
     with transaction() as cursor:
         cursor.execute(
             """
-            SELECT request_status
+            SELECT gym_id, request_status
             FROM MaintenanceRequests
             WHERE request_id = %s
             FOR UPDATE
@@ -2375,6 +2402,7 @@ def add_maintenance_request_update(
                 status_code=409,
                 detail="This request is closed, so it can't be updated. You can send a new one.",
             )
+        assert_gym_takes_reports(cursor, existing["gym_id"])
 
         cursor.execute(
             """
@@ -2709,42 +2737,212 @@ def update_subscription_plan(
         if conn:
             conn.close()
 
+# Reads subscriptions the way the dashboards show them. "Expired" isn't stored: it's an Active
+# one whose paid time has run out, so nothing has to run each night to set it.
+SUBSCRIPTION_SQL = f"""
+    SELECT s.subscription_id, s.entity_id, e.entity_name, s.plan_id, p.plan_name, p.max_gyms,
+           CASE WHEN s.subscription_status = 'Active' AND s.end_date < CURRENT_DATE()
+                THEN 'Expired' ELSE s.subscription_status END AS subscription_status,
+           s.monthly_price, s.start_date, s.end_date, {SUBSCRIPTION_IS_OPEN} AS is_open
+    FROM MunicipalSubscriptions s
+    JOIN MunicipalEntities e ON e.entity_id = s.entity_id
+    JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
+"""
+
+def get_subscription(cursor, subscription_id: int) -> dict:
+    cursor.execute(SUBSCRIPTION_SQL + " WHERE s.subscription_id = %s", (subscription_id,))
+    return cursor.fetchone()
+
+def month_end(start: date) -> date:
+    """The last day of the month that begins on start: Jan 15 to Feb 14, Jan 31 to Feb 28."""
+    year, month = (start.year, start.month + 1) if start.month < 12 else (start.year + 1, 1)
+    try:
+        following = date(year, month, start.day)
+    except ValueError:
+        # That month is too short, so this one covers all of it.
+        following = date(year + month // 12, month % 12 + 1, 1)
+    return following - timedelta(days=1)
+
+def get_today(cursor) -> date:
+    cursor.execute("SELECT CURRENT_DATE() AS today")
+    return cursor.fetchone()["today"]
+
+def lock_entity(cursor, entity_id: int):
+    """Makes changes to one city's subscription, payments, and gyms take turns."""
+    cursor.execute(
+        "SELECT entity_id, is_active FROM MunicipalEntities WHERE entity_id = %s FOR UPDATE",
+        (entity_id,),
+    )
+    entity = cursor.fetchone()
+    if not entity:
+        raise HTTPException(status_code=404, detail="Municipal entity not found")
+    return entity
+
+def lock_subscription(cursor, current_user: dict, subscription_id: int) -> dict:
+    """For an admin, or a manager of the subscription's city. The status is the stored one."""
+    cursor.execute(
+        "SELECT entity_id FROM MunicipalSubscriptions WHERE subscription_id = %s",
+        (subscription_id,),
+    )
+    found = cursor.fetchone()
+    if not found:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    assert_manager_access(cursor, current_user, found["entity_id"])
+    lock_entity(cursor, found["entity_id"])
+    cursor.execute(
+        """
+        SELECT subscription_id, entity_id, plan_id, monthly_price, start_date, end_date,
+               subscription_status
+        FROM MunicipalSubscriptions
+        WHERE subscription_id = %s
+        FOR UPDATE
+        """,
+        (subscription_id,),
+    )
+    return cursor.fetchone()
+
+def save_next_invoice(cursor, subscription_id: int):
+    """Create a subscription's unpaid invoice, or bring the one it has up to date.
+
+    It's for the month after the paid time ends, at the current price. The first invoice
+    has no dates, because its month starts on the day it's paid.
+    """
+    cursor.execute(
+        """
+        SELECT subscription_status, monthly_price, end_date
+        FROM MunicipalSubscriptions
+        WHERE subscription_id = %s
+        FOR UPDATE
+        """,
+        (subscription_id,),
+    )
+    subscription = cursor.fetchone()
+    start = end = None
+    if subscription["subscription_status"] == "Active" and subscription["end_date"]:
+        start = subscription["end_date"] + timedelta(days=1)
+        end = month_end(start)
+
+    cursor.execute(
+        """
+        SELECT payment_id FROM Payments
+        WHERE subscription_id = %s AND payment_status = 'Pending'
+        ORDER BY payment_id
+        LIMIT 1
+        FOR UPDATE
+        """,
+        (subscription_id,),
+    )
+    invoice = cursor.fetchone()
+    if invoice:
+        cursor.execute(
+            """
+            UPDATE Payments
+            SET amount = %s, billing_period_start = %s, billing_period_end = %s
+            WHERE payment_id = %s
+            """,
+            (subscription["monthly_price"], start, end, invoice["payment_id"]),
+        )
+    else:
+        cursor.execute(
+            """
+            INSERT INTO Payments (
+                subscription_id, amount, payment_status, billing_period_start, billing_period_end
+            )
+            VALUES (%s, %s, 'Pending', %s, %s)
+            """,
+            (subscription_id, subscription["monthly_price"], start, end),
+        )
+
+def delete_unpaid_invoices(cursor, subscription_id: int):
+    cursor.execute(
+        "DELETE FROM Payments WHERE subscription_id = %s AND payment_status = 'Pending'",
+        (subscription_id,),
+    )
+
+def assert_no_live_subscription(cursor, entity_id: int, other_than: int = 0):
+    """A city has one subscription at a time, counting an expired one it can still renew."""
+    cursor.execute(
+        f"""
+        SELECT s.subscription_status, s.end_date
+        FROM MunicipalSubscriptions s
+        WHERE s.entity_id = %s AND s.subscription_id <> %s
+          AND (s.subscription_status IN ('Pending', 'Active', 'Suspended') OR {SUBSCRIPTION_IS_OPEN})
+        LIMIT 1
+        FOR UPDATE
+        """,
+        (entity_id, other_than),
+    )
+    if cursor.fetchone():
+        raise HTTPException(
+            status_code=409,
+            detail="This city already has a subscription. Change or renew that one on the Billing page.",
+        )
+
+def assert_gyms_fit(cursor, entity_id: int, plan: dict):
+    if plan["max_gyms"] is None:
+        return
+    cursor.execute(
+        "SELECT gym_id FROM OutdoorGyms WHERE entity_id = %s AND is_active = TRUE FOR SHARE",
+        (entity_id,),
+    )
+    open_gyms = len(cursor.fetchall())
+    if open_gyms > plan["max_gyms"]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The {plan['plan_name']} plan's limit for open gyms is {plan['max_gyms']}, "
+            f"and this city has {open_gyms}. Close some first, or choose a bigger plan.",
+        )
+
+def start_subscription(cursor, entity_id: int, plan_id: int) -> int:
+    """Add a pending subscription and its first invoice. Paying the invoice starts it."""
+    entity = lock_entity(cursor, entity_id)
+    if not entity["is_active"]:
+        raise HTTPException(status_code=409, detail="The municipality is inactive")
+    assert_no_live_subscription(cursor, entity_id)
+    cursor.execute(
+        """
+        SELECT plan_name, monthly_price, max_gyms
+        FROM SubscriptionPlans
+        WHERE plan_id = %s AND is_active = TRUE
+        FOR SHARE
+        """,
+        (plan_id,),
+    )
+    plan = cursor.fetchone()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found, or no longer offered")
+    assert_gyms_fit(cursor, entity_id, plan)
+    cursor.execute(
+        """
+        INSERT INTO MunicipalSubscriptions (
+            entity_id, plan_id, monthly_price, start_date, subscription_status
+        )
+        VALUES (%s, %s, %s, CURRENT_DATE(), 'Pending')
+        """,
+        (entity_id, plan_id, plan["monthly_price"]),
+    )
+    subscription_id = cursor.lastrowid
+    save_next_invoice(cursor, subscription_id)
+    return subscription_id
+
 @app.get("/api/municipal-entities/{entity_id}/subscriptions")
 def list_entity_subscriptions(
     entity_id: int,
     current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
+    with transaction() as cursor:
         assert_manager_access(cursor, current_user, entity_id)
         cursor.execute(
-            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s",
-            (entity_id,),
+            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s", (entity_id,)
         )
         if not cursor.fetchone():
             raise HTTPException(status_code=404, detail="Municipal entity not found")
-
         cursor.execute(
-            """
-            SELECT entity_id, entity_name, subscription_id, plan_name, max_gyms,
-                   subscription_status, monthly_price, start_date, end_date
-            FROM vw_municipal_subscription_summary
-            WHERE entity_id = %s AND subscription_id IS NOT NULL
-            ORDER BY start_date DESC, subscription_id DESC
-            """,
+            SUBSCRIPTION_SQL
+            + " WHERE s.entity_id = %s ORDER BY s.start_date DESC, s.subscription_id DESC",
             (entity_id,),
         )
         return cursor.fetchall()
-    except Error as e:
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
 @app.post("/api/municipal-entities/{entity_id}/subscriptions", status_code=201)
 def create_entity_subscription(
@@ -2752,68 +2950,12 @@ def create_entity_subscription(
     body: dict,
     current_user: dict = Depends(require_roles("Admin")),
 ):
+    """Start a city again after its last subscription ended."""
     plan_id = body.get("plan_id")
-    start_date = body.get("start_date")
-
     if not isinstance(plan_id, int) or isinstance(plan_id, bool):
         raise HTTPException(status_code=400, detail="plan_id (int) is required")
-    if not isinstance(start_date, str):
-        raise HTTPException(
-            status_code=400, detail="start_date must be a YYYY-MM-DD string"
-        )
-    start_date = start_date.strip()
-    try:
-        date.fromisoformat(start_date)
-    except ValueError:
-        raise HTTPException(
-            status_code=400, detail="start_date must be a valid YYYY-MM-DD date"
-        )
-
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute(
-            """
-            INSERT INTO MunicipalSubscriptions (
-                entity_id, plan_id, monthly_price, start_date, subscription_status
-            )
-            SELECT e.entity_id, p.plan_id, p.monthly_price, %s, 'Pending'
-            FROM MunicipalEntities e
-            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
-            WHERE e.entity_id = %s AND e.is_active = TRUE
-            """,
-            (start_date, plan_id, entity_id),
-        )
-        if cursor.rowcount == 0:
-            conn.rollback()
-            raise HTTPException(
-                status_code=404,
-                detail="Active municipal entity or active subscription plan not found",
-            )
-        conn.commit()
-
-        new_sub_id = cursor.lastrowid
-        cursor.execute(
-            """
-            SELECT subscription_id, entity_id, plan_id, monthly_price,
-                   start_date, end_date, subscription_status, created_at, updated_at
-            FROM MunicipalSubscriptions
-            WHERE subscription_id = %s
-            """,
-            (new_sub_id,),
-        )
-        return cursor.fetchone()
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+    with transaction() as cursor:
+        return get_subscription(cursor, start_subscription(cursor, entity_id, plan_id))
 
 @app.put("/api/municipal-entities/{entity_id}/subscription")
 def change_entity_plan(
@@ -2821,10 +2963,10 @@ def change_entity_plan(
     body: dict,
     current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    """Move a city to another plan today, at that plan's current price.
+    """Move a city to another plan today.
 
-    The old subscription ends and a new active one starts, so past prices and payments
-    are kept and staff never lose their dashboard.
+    The new gym limit applies now, and the new price from the next invoice. Paid invoices
+    keep the amount that was paid.
     """
     plan_id = body.get("plan_id")
     if not isinstance(plan_id, int) or isinstance(plan_id, bool):
@@ -2833,18 +2975,15 @@ def change_entity_plan(
     with transaction() as cursor:
         require_account_manager(cursor, current_user, entity_id)
         # The same lock as assert_room_for_gym, so a gym can't be added meanwhile.
-        cursor.execute(
-            "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s FOR UPDATE",
-            (entity_id,),
-        )
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Municipal entity not found")
+        lock_entity(cursor, entity_id)
 
         cursor.execute(
             """
             SELECT subscription_id, plan_id
             FROM MunicipalSubscriptions
-            WHERE entity_id = %s AND subscription_status = 'Active'
+            WHERE entity_id = %s AND subscription_status IN ('Pending', 'Active')
+            ORDER BY subscription_status = 'Active' DESC
+            LIMIT 1
             FOR UPDATE
             """,
             (entity_id,),
@@ -2852,7 +2991,7 @@ def change_entity_plan(
         current = cursor.fetchone()
         if not current:
             raise HTTPException(
-                status_code=409, detail="There's no active subscription to change. Contact Vigor."
+                status_code=409, detail="There's no subscription to change. Undo cancelling it first, or contact Vigor."
             )
         if current["plan_id"] == plan_id:
             raise HTTPException(status_code=409, detail="You're already on this plan")
@@ -2870,50 +3009,17 @@ def change_entity_plan(
         if not plan:
             raise HTTPException(status_code=404, detail="Plan not found, or no longer offered")
 
-        if plan["max_gyms"] is not None:
-            cursor.execute(
-                """
-                SELECT gym_id FROM OutdoorGyms
-                WHERE entity_id = %s AND is_active = TRUE
-                FOR SHARE
-                """,
-                (entity_id,),
-            )
-            open_gyms = len(cursor.fetchall())
-            if open_gyms > plan["max_gyms"]:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"The {plan['plan_name']} plan's limit for open gyms is {plan['max_gyms']}, "
-                    f"and you have {open_gyms}. Close some first.",
-                )
-
+        assert_gyms_fit(cursor, entity_id, plan)
         cursor.execute(
             """
             UPDATE MunicipalSubscriptions
-            SET subscription_status = 'Cancelled', end_date = GREATEST(start_date, CURRENT_DATE())
+            SET plan_id = %s, monthly_price = %s
             WHERE subscription_id = %s
             """,
-            (current["subscription_id"],),
+            (plan_id, plan["monthly_price"], current["subscription_id"]),
         )
-        cursor.execute(
-            """
-            INSERT INTO MunicipalSubscriptions (
-                entity_id, plan_id, monthly_price, start_date, subscription_status
-            )
-            VALUES (%s, %s, %s, CURRENT_DATE(), 'Active')
-            """,
-            (entity_id, plan_id, plan["monthly_price"]),
-        )
-        cursor.execute(
-            """
-            SELECT entity_id, entity_name, subscription_id, plan_name, max_gyms,
-                   subscription_status, monthly_price, start_date, end_date
-            FROM vw_municipal_subscription_summary
-            WHERE subscription_id = %s
-            """,
-            (cursor.lastrowid,),
-        )
-        return cursor.fetchone()
+        save_next_invoice(cursor, current["subscription_id"])
+        return get_subscription(cursor, current["subscription_id"])
 
 @app.patch("/api/subscriptions/{subscription_id}/status")
 def update_subscription_status(
@@ -3002,52 +3108,57 @@ def update_subscription_status(
 @app.delete("/api/subscriptions/{subscription_id}", status_code=204)
 def cancel_subscription(
     subscription_id: int,
-    current_user: dict = Depends(require_roles("Admin")),
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
 ):
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute(
-            """
-            SELECT subscription_id, subscription_status
-            FROM MunicipalSubscriptions
-            WHERE subscription_id = %s
-            """,
-            (subscription_id,),
-        )
-        existing = cursor.fetchone()
-        if not existing:
-            raise HTTPException(status_code=404, detail="Subscription not found")
-
-        if existing["subscription_status"] not in ("Pending", "Active", "Suspended"):
+    """Stop a subscription from renewing. The dashboard stays open until the paid time ends."""
+    with transaction() as cursor:
+        subscription = lock_subscription(cursor, current_user, subscription_id)
+        status = subscription["subscription_status"]
+        if status not in ("Pending", "Active", "Suspended"):
+            raise HTTPException(status_code=409, detail="This subscription has already ended")
+        if status == "Pending" and current_user["role"] != "Admin":
             raise HTTPException(
-                status_code=409,
-                detail="Only Pending, Active, or Suspended subscriptions can be cancelled",
+                status_code=403, detail="Contact Vigor to cancel before your subscription starts"
             )
 
+        # One that never started has no paid time, so it gets no end date.
+        end_date = None
+        if status != "Pending":
+            yesterday = get_today(cursor) - timedelta(days=1)
+            end_date = subscription["end_date"] or max(subscription["start_date"], yesterday)
         cursor.execute(
             """
             UPDATE MunicipalSubscriptions
-            SET subscription_status = 'Cancelled',
-                end_date = GREATEST(start_date, CURRENT_DATE())
+            SET subscription_status = 'Cancelled', end_date = %s
             WHERE subscription_id = %s
-              AND subscription_status IN ('Pending', 'Active', 'Suspended')
             """,
+            (end_date, subscription_id),
+        )
+        delete_unpaid_invoices(cursor, subscription_id)
+    return Response(status_code=204)
+
+@app.post("/api/subscriptions/{subscription_id}/resume")
+def resume_subscription(
+    subscription_id: int,
+    current_user: dict = Depends(require_roles("Staff", "Admin")),
+):
+    """Undo cancelling, while the paid time lasts."""
+    with transaction() as cursor:
+        subscription = lock_subscription(cursor, current_user, subscription_id)
+        end_date = subscription["end_date"]
+        if subscription["subscription_status"] != "Cancelled":
+            raise HTTPException(status_code=409, detail="This subscription isn't cancelled")
+        if not end_date or end_date < get_today(cursor):
+            raise HTTPException(
+                status_code=409, detail="This subscription has ended. Contact Vigor to start again."
+            )
+        assert_no_live_subscription(cursor, subscription["entity_id"], subscription_id)
+        cursor.execute(
+            "UPDATE MunicipalSubscriptions SET subscription_status = 'Active' WHERE subscription_id = %s",
             (subscription_id,),
         )
-        conn.commit()
-        return Response(status_code=204)
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+        save_next_invoice(cursor, subscription_id)
+        return get_subscription(cursor, subscription_id)
 
 #~~~~~~~~~~~~~~~#
 # PLAN REQUESTS #
@@ -3192,23 +3303,29 @@ def list_plan_requests(
 def approve_plan_request(
     plan_request_id: int,
     body: dict,
+    response: Response,
     current_user: dict = Depends(require_roles("Admin")),
 ):
-    # Optional: attach to a municipality that already exists instead of creating one.
+    """Set a city up in one go: its record, subscription, first invoice, and first manager.
+
+    entity_id attaches it to a municipality that already exists. manager is optional, for
+    cities that already have one.
+    """
     entity_id = body.get("entity_id")
     if entity_id is not None and (
         not isinstance(entity_id, int) or isinstance(entity_id, bool)
     ):
         raise HTTPException(status_code=400, detail="entity_id must be an integer")
+    account = body.get("manager")
+    if account is not None:
+        if not isinstance(account, dict):
+            raise HTTPException(status_code=400, detail="manager must be an object")
+        account = parse_new_account(account)
+        temporary_password = generate_temporary_password()
+        password_hash = hash_password(temporary_password)
 
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        conn.start_transaction()
+    with transaction("Email is already registered") as cursor:
         plan_request = lock_pending_plan_request(cursor, plan_request_id)
-
         if entity_id is None:
             cursor.execute(
                 """
@@ -3223,23 +3340,11 @@ def approve_plan_request(
             )
             entity_id = cursor.lastrowid
 
-        cursor.execute(
-            """
-            INSERT INTO MunicipalSubscriptions (
-                entity_id, plan_id, monthly_price, start_date, subscription_status
-            )
-            SELECT e.entity_id, p.plan_id, p.monthly_price, CURRENT_DATE(), 'Pending'
-            FROM MunicipalEntities e
-            JOIN SubscriptionPlans p ON p.plan_id = %s AND p.is_active = TRUE
-            WHERE e.entity_id = %s AND e.is_active = TRUE
-            """,
-            (plan_request["plan_id"], entity_id),
-        )
-        if cursor.rowcount == 0:
-            raise HTTPException(
-                status_code=409,
-                detail="The municipality is inactive or the plan has been retired",
-            )
+        start_subscription(cursor, entity_id, plan_request["plan_id"])
+        manager = None
+        if account:
+            user = insert_account(cursor, account, password_hash, "Staff", entity_id, True)
+            manager = {"user": user, "temporary_password": temporary_password}
 
         cursor.execute(
             """
@@ -3249,25 +3354,13 @@ def approve_plan_request(
             """,
             (entity_id, plan_request_id),
         )
-        conn.commit()
-
         cursor.execute(
             PLAN_REQUEST_SQL + " WHERE r.plan_request_id = %s", (plan_request_id,)
         )
-        return cursor.fetchone()
-    except HTTPException:
-        if conn:
-            conn.rollback()
-        raise
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+        approved = cursor.fetchone()
+
+    response.headers["Cache-Control"] = "no-store"
+    return {**approved, "manager": manager}
 
 @app.post("/api/plan-requests/{plan_request_id}/decline")
 def decline_plan_request(
@@ -3650,27 +3743,88 @@ def create_subscription_payment(
         if conn:
             conn.close()
 
+def record_payment(cursor, subscription: dict, payment_id: int, paid_at: str, reference: str | None):
+    today = get_today(cursor)
+    started = subscription["subscription_status"] != "Pending"
+    paid_until = subscription["end_date"] if started else None
+    start = paid_until + timedelta(days=1) if paid_until and paid_until >= today else today
+    end = month_end(start)
+    cursor.execute(
+        """
+        UPDATE Payments
+        SET payment_status = 'Successful', payment_date = %s, transaction_reference = %s,
+            billing_period_start = %s, billing_period_end = %s
+        WHERE payment_id = %s
+        """,
+        (paid_at, reference, start, end, payment_id),
+    )
+    cursor.execute(
+        """
+        UPDATE MunicipalSubscriptions
+        SET subscription_status = 'Active', start_date = %s, end_date = %s
+        WHERE subscription_id = %s
+        """,
+        (subscription["start_date"] if started else start, end, subscription["subscription_id"]),
+    )
+
+def undo_payment(cursor, subscription: dict, payment: dict):
+    """Take back the latest payment and the month it added."""
+    cursor.execute(
+        """
+        SELECT payment_id, billing_period_end FROM Payments
+        WHERE subscription_id = %s AND payment_status = 'Successful'
+        ORDER BY billing_period_end DESC, payment_id DESC
+        LIMIT 2
+        FOR UPDATE
+        """,
+        (subscription["subscription_id"],),
+    )
+    paid = cursor.fetchall()
+    if not paid or paid[0]["payment_id"] != payment["payment_id"]:
+        raise HTTPException(status_code=409, detail="Only the latest payment can be undone")
+
+    # This one becomes the next invoice again, in place of the one that paying it created.
+    delete_unpaid_invoices(cursor, subscription["subscription_id"])
+    cursor.execute(
+        """
+        UPDATE Payments
+        SET payment_status = 'Pending', payment_date = NULL, transaction_reference = NULL
+        WHERE payment_id = %s
+        """,
+        (payment["payment_id"],),
+    )
+    cursor.execute(
+        """
+        UPDATE MunicipalSubscriptions
+        SET subscription_status = %s, end_date = %s
+        WHERE subscription_id = %s
+        """,
+        (
+            "Active" if len(paid) > 1 else "Pending",
+            paid[1]["billing_period_end"] if len(paid) > 1 else None,
+            subscription["subscription_id"],
+        ),
+    )
+
 @app.patch("/api/payments/{payment_id}")
 def update_payment(
     payment_id: int,
     body: dict,
     current_user: dict = Depends(require_roles("Admin")),
 ):
-    allowed_statuses = {"Pending", "Successful", "Failed", "Refunded"}
-    payment_status = body.get("payment_status")
-    if (
-        not isinstance(payment_status, str)
-        or payment_status.strip() not in allowed_statuses
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="payment_status must be one of: Pending, Successful, Failed, Refunded",
-        )
-    payment_status = payment_status.strip()
+    """Record that an invoice was paid ("Successful"), or undo that ("Pending").
 
-    has_payment_date = "payment_date" in body
+    Paying adds a month to the subscription and creates the next invoice. The month follows
+    the paid time, or starts today when that has run out or never began.
+    """
+    payment_status = body.get("payment_status")
+    if payment_status not in ("Successful", "Pending"):
+        raise HTTPException(
+            status_code=400, detail="payment_status must be Successful or Pending"
+        )
+
     parsed_payment_date = None
-    if has_payment_date and body["payment_date"] is not None:
+    if body.get("payment_date") is not None:
         if not isinstance(body["payment_date"], str):
             raise HTTPException(
                 status_code=400,
@@ -3687,9 +3841,11 @@ def update_payment(
             parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
         parsed_payment_date = parsed_dt.strftime("%Y-%m-%d %H:%M:%S")
 
-    has_reference = "transaction_reference" in body
+    if payment_status == "Successful" and not parsed_payment_date:
+        raise HTTPException(status_code=400, detail="payment_date is required")
+
     parsed_reference = None
-    if has_reference and body["transaction_reference"] is not None:
+    if body.get("transaction_reference") is not None:
         if not isinstance(body["transaction_reference"], str):
             raise HTTPException(
                 status_code=400,
@@ -3697,75 +3853,41 @@ def update_payment(
             )
         parsed_reference = body["transaction_reference"].strip() or None
 
-    conn = None
-    cursor = None
-    conflict_detail = "Transaction reference already exists"
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        conn.start_transaction()
-
+    with transaction("Transaction reference already exists") as cursor:
         cursor.execute(
-            """
-            SELECT p.payment_id, p.subscription_id, p.payment_date,
-                   p.payment_status, p.transaction_reference,
-                   s.subscription_status
-            FROM Payments p
-            JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
-            WHERE p.payment_id = %s
-            FOR UPDATE
-            """,
+            "SELECT subscription_id FROM Payments WHERE payment_id = %s", (payment_id,)
+        )
+        found = cursor.fetchone()
+        if not found:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        subscription = lock_subscription(cursor, current_user, found["subscription_id"])
+        cursor.execute(
+            "SELECT payment_id, payment_status FROM Payments WHERE payment_id = %s FOR UPDATE",
             (payment_id,),
         )
-        existing = cursor.fetchone()
-        if not existing:
-            conn.rollback()
+        payment = cursor.fetchone()
+        if not payment:
             raise HTTPException(status_code=404, detail="Payment not found")
-
-        payment_date = (
-            parsed_payment_date if has_payment_date else existing["payment_date"]
-        )
-        transaction_reference = (
-            parsed_reference
-            if has_reference
-            else existing["transaction_reference"]
-        )
-
-        conflict_detail = "Transaction reference already exists"
-        cursor.execute(
-            """
-            UPDATE Payments
-            SET payment_status = %s,
-                payment_date = %s,
-                transaction_reference = %s
-            WHERE payment_id = %s
-            """,
-            (payment_status, payment_date, transaction_reference, payment_id),
-        )
-
-        if (
-            payment_status == "Successful"
-            and existing["subscription_status"] == "Pending"
-        ):
-            conflict_detail = "Municipality already has an active subscription"
-            cursor.execute(
-                """
-                UPDATE MunicipalSubscriptions
-                SET subscription_status = 'Active'
-                WHERE subscription_id = %s
-                  AND subscription_status = 'Pending'
-                """,
-                (existing["subscription_id"],),
+        if subscription["subscription_status"] == "Cancelled":
+            raise HTTPException(
+                status_code=409,
+                detail="This subscription is cancelled. Undo that, or start a new one, first.",
             )
 
-        conn.commit()
+        if payment_status == "Successful":
+            if payment["payment_status"] != "Pending":
+                raise HTTPException(status_code=409, detail="This payment was already recorded")
+            record_payment(cursor, subscription, payment_id, parsed_payment_date, parsed_reference)
+        else:
+            undo_payment(cursor, subscription, payment)
+        save_next_invoice(cursor, subscription["subscription_id"])
 
         cursor.execute(
             """
             SELECT p.payment_id, p.subscription_id, p.amount, p.currency,
                    p.payment_date, p.payment_status, p.transaction_reference,
                    p.billing_period_start, p.billing_period_end, p.created_at,
-                   s.subscription_status
+                   s.subscription_status, s.end_date
             FROM Payments p
             JOIN MunicipalSubscriptions s ON s.subscription_id = p.subscription_id
             WHERE p.payment_id = %s
@@ -3773,15 +3895,6 @@ def update_payment(
             (payment_id,),
         )
         return cursor.fetchone()
-    except Error as e:
-        if conn:
-            conn.rollback()
-        handle_db_error(e, conflict_detail)
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
 #~~~~~~~~~~~#
 # CHECK-INS #

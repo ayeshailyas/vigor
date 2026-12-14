@@ -136,5 +136,5 @@ Full schemas and live request testing are available at `/docs`.
 5. **Reviews** — public gym reviews, member review history, and member CRUD (one review per user per gym).
 6. **Maintenance** — a public list for each gym with its update history, member issue submission & soft cancellation, updates from any member, staff/admin listing, and transactional status updates with `MaintenanceUpdates` audit history.
 7. **Subscriptions & Plans** — public plan catalog, admin plan CRUD, municipal subscription history, and admin subscription lifecycle management (enforcing one active subscription per municipality). Also plan requests: cities ask for a plan publicly, and an admin approves (creating the municipality and a pending subscription) or declines.
-8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment confirmation (auto-activates pending subscriptions).
+8. **Payments** — scoped subscription/entity payment history, admin ledger & revenue summary, payment recording, and transactional payment recording (adds a month and creates the next invoice) and undoing.
 9. **Check-ins** — member gym check-ins (one per gym per hour, otherwise `409`), member check-in history, and staff/admin gym check-in logs.

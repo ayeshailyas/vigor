@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import Button from "../../components/Button";
-import Card from "../../components/Card";
 import Input from "../../components/Input";
 import FormDialog from "../../components/dashboard/FormDialog";
+import ListSection from "../../components/dashboard/ListSection";
 import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import TextArea from "../../components/dashboard/TextArea";
@@ -39,30 +39,32 @@ export default function Plans() {
 
   function renderPlan(plan) {
     const count = subscriptions.filter(
-      (item) => item.plan_name === plan.plan_name && item.subscription_status === "Active",
+      (item) => item.plan_name === plan.plan_name && item.is_open,
     ).length;
     return (
-      <Card key={plan.plan_id} className="flex flex-col">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-xl font-bold text-primary">{plan.plan_name}</h2>
-          {!plan.is_active && (
-            <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">Retired</span>
-          )}
+      <li
+        key={plan.plan_id}
+        className="grid gap-x-6 gap-y-2 px-5 py-4 text-sm md:grid-cols-[minmax(0,1fr)_8rem_9rem_8rem] md:items-center"
+      >
+        <div>
+          <h3 className="text-base font-semibold text-primary wrap-anywhere">{plan.plan_name}</h3>
+          {plan.description && <p className="text-muted">{plan.description}</p>}
         </div>
-        <p className="mt-2">
-          <span className="text-3xl font-bold">{formatMoney(plan.monthly_price)}</span>
-          <span className="text-sm text-muted"> / month</span>
-        </p>
-        <p className="mt-2 text-sm font-medium">{gymLimit(plan.max_gyms)}</p>
-        <p className="mt-2 flex-1 text-sm text-muted">{plan.description}</p>
-        <div className="mt-4 flex items-center gap-4 border-t border-border pt-4">
-          <span className="flex-1 text-sm">{count} active {count === 1 ? "subscriber" : "subscribers"}</span>
-          <RowAction onClick={() => setEditing(plan)}>Edit</RowAction>
-          <RowAction danger={Boolean(plan.is_active)} onClick={() => setToggling(plan)}>
+        <p><span className="text-base font-semibold">{formatMoney(plan.monthly_price)}</span><span className="text-muted"> / month</span></p>
+        <div className="flex flex-wrap gap-x-4 md:block">
+          <p>{gymLimit(plan.max_gyms)}</p>
+          <p className="text-muted">{count} active {count === 1 ? "city" : "cities"}</p>
+        </div>
+        <div className="flex gap-4 md:justify-end">
+          <RowAction onClick={() => setEditing(plan)} aria-label={`Edit ${plan.plan_name}`}>Edit</RowAction>
+          <RowAction
+            danger={Boolean(plan.is_active)} onClick={() => setToggling(plan)}
+            aria-label={`${plan.is_active ? "Retire" : "Bring back"} ${plan.plan_name}`}
+          >
             {plan.is_active ? "Retire" : "Bring back"}
           </RowAction>
         </div>
-      </Card>
+      </li>
     );
   }
 
@@ -72,16 +74,12 @@ export default function Plans() {
         <Button onClick={() => setEditing({})}>New plan</Button>
       </PageHeader>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{onWebsite.map(renderPlan)}</div>
-      {onWebsite.length === 0 && <p className="text-muted">No plans are on the website right now.</p>}
-
-      {retired.length > 0 && (
-        <>
-          <h2 className="mt-10 text-xl font-bold text-primary">Retired</h2>
-          <p className="mb-4 mt-1 text-muted">Not shown on the website.</p>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{retired.map(renderPlan)}</div>
-        </>
-      )}
+      <div className="space-y-10">
+        <ListSection title="On the website" empty="No plans are on the website right now.">{onWebsite.map(renderPlan)}</ListSection>
+        {retired.length > 0 && (
+          <ListSection title="Retired" description="Not shown on the website.">{retired.map(renderPlan)}</ListSection>
+        )}
+      </div>
 
       {editing && (
         <FormDialog

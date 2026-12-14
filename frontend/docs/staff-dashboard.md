@@ -4,10 +4,10 @@ Both are at `/staff`. Managers are staff with `is_manager` set, and see two more
 
 | Page | Who | What it does |
 |---|---|---|
-| Overview (`/staff`) | Everyone | Request and gym counts, and the requests waiting longest. Each one opens what it names. Managers are also told about overdue payments |
+| Overview (`/staff`) | Everyone | Request and gym counts, and the requests waiting longest. Each one opens what it names. Managers are also told when a payment is due or the dashboard is about to close |
 | Maintenance (`/staff/maintenance`) | Everyone | Requests by status, with a form in each card to change the status or add an update. `?view=insights` has the numbers, and `?gym=` shows one gym |
 | Gyms (`/staff/gyms`) | Everyone | The city's gyms. `/staff/gyms/new` adds one, and `/staff/gyms/:id` edits its details and equipment, and closes or reopens it |
-| Subscription (`/staff/subscription`) | Managers | The plan, changing it, and payments |
+| Subscription (`/staff/subscription`) | Managers | The plan, changing or cancelling it, and payments |
 | Team (`/staff/team`) | Managers | Staff accounts. See [Authentication](authentication.md) |
 
 The backend also checks for managers on the subscription, payment, and team endpoints.
@@ -26,10 +26,10 @@ Staff who aren't managers can't read the subscription, so `GET /api/municipal-en
 
 ## Gyms
 
+Equipment is edited right in the list and saves by itself: the condition when it's chosen, and the quantity once typing stops. If a change can't be saved, the row goes back to what it was and says why.
+
 Gyms are closed, not deleted, so their reviews and requests are kept. Closed ones don't count toward the plan's limit.
 
-## Changing plan
+## Subscription
 
-`PUT /api/municipal-entities/{entity_id}/subscription` ends the active subscription and starts one on the new plan, both today, at the plan's current price. The dashboard stays open. It's refused when the city has more open gyms than the new plan allows. Payments already added stay as they are.
-
-Vigor doesn't take payments, and only admins can cancel, suspend, or resume a subscription.
+See [Billing](billing.md) for the rules. Managers can change the plan, cancel, and undo cancelling. Only admins record payments.

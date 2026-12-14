@@ -2,24 +2,30 @@ import { useState } from "react";
 import { Navigate, useOutletContext } from "react-router-dom";
 import Button from "../../components/Button";
 import Card from "../../components/Card";
+import { CancelSubscriptionDialog, ResumeSubscriptionDialog } from "../../components/dashboard/BillingDialogs";
 import PageHeader from "../../components/dashboard/PageHeader";
+import RowAction from "../../components/dashboard/RowAction";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import ChangePlan from "../../components/staff/ChangePlan";
 import { useAuth } from "../../context/auth";
 import { siteInfo } from "../../data/siteInfo";
-import { billingPeriod, formatDate, formatMoney, isOverdue } from "../../utils/format";
+import { isUnpaid, nextInvoice, paymentStatus } from "../../utils/billing";
+import { billingPeriod, formatDate, formatMoney } from "../../utils/format";
 import { gymLimit, gymUsage } from "../../utils/plans";
 
-// Why the rest of the dashboard is closed, by subscription status.
-const lockedReasons = {
-  Pending: "Your subscription hasn't started yet. Your dashboard opens once the first payment is received.",
-  Suspended: "Your subscription is suspended, so the rest of your dashboard is closed. Pay anything outstanding, then contact Vigor to resume it.",
-};
-const noSubscription = "Your municipality's subscription is inactive, so the rest of your dashboard is closed. Contact Vigor to activate it.";
-
-function paymentDetail(payment) {
-  const reference = payment.transaction_reference && ` · ${payment.transaction_reference}`;
-  return `${payment.payment_date ? `Paid ${formatDate(payment.payment_date)}` : "Not paid yet"}${reference || ""}`;
+// Where the subscription stands, in a sentence or two.
+function summary(subscription, invoice) {
+  const price = formatMoney(invoice?.amount ?? subscription.monthly_price);
+  const end = formatDate(subscription.end_date);
+  const status = subscription.subscription_status;
+  if (status === "Pending") return `Your dashboard opens when Vigor receives your first payment of ${price}.`;
+  if (status === "Expired") return `Your paid month ended on ${end}, so the rest of your dashboard is closed. Pay ${price} to open it again. Your new month starts when Vigor records the payment.`;
+  if (status === "Cancelled") {
+    return subscription.is_open
+      ? `Your subscription is cancelled and won't renew. Your dashboard stays open until ${end}.`
+      : "Your subscription has ended, so the rest of your dashboard is closed. Contact Vigor to start again.";
+  }
+  return `You've paid until ${end}. Pay ${price} by then to keep your dashboard open.`;
 }
 
 export default function Subscription() {
@@ -27,12 +33,17 @@ export default function Subscription() {
   const { user } = useAuth();
   const [changing, setChanging] = useState(false);
   const [changedTo, setChangedTo] = useState("");
+  const [Dialog, setDialog] = useState(null);
   if (!user.is_manager) return <Navigate to="/staff" replace />;
 
-  const { current, entity, gyms, locked, plans } = data;
-  const others = data.subscriptions.filter((item) => item !== current);
-  // Overdue ones first.
-  const payments = [...data.payments].sort((a, b) => isOverdue(b) - isOverdue(a));
+  const { entity, gyms, locked, payments, plans } = data;
+  // Once it's over, the last one still explains why the dashboard is closed.
+  const current = data.current ?? data.subscriptions[0];
+  const status = current?.subscription_status;
+  const invoice = nextInvoice(current, payments);
+  const paid = payments.filter((payment) => !isUnpaid(payment))
+    .sort((a, b) => (b.payment_date ?? "").localeCompare(a.payment_date ?? ""));
+  const email = <a href={`mailto:${siteInfo.email}`} className="font-semibold text-primary underline">{siteInfo.email}</a>;
 
   async function planChanged(plan) {
     await reload();
@@ -44,30 +55,25 @@ export default function Subscription() {
     <div className="space-y-6">
       <PageHeader title="Subscription" description="Your municipality's Vigor plan and payments." />
 
-      {locked && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-4">{lockedReasons[current?.subscription_status] ?? noSubscription}</p>
-      )}
-
       <Card>
         {current ? (
           <>
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-xl font-bold text-primary">{current.plan_name}</h2>
-                  <StatusBadge status={current.subscription_status} />
+                  <StatusBadge status={status} />
                 </div>
                 <p className="mt-2">
                   <span className="text-3xl font-bold">{formatMoney(current.monthly_price)}</span>
                   <span className="text-sm text-muted"> / month</span>
                 </p>
                 <p className="mt-2 text-sm font-medium">{locked ? gymLimit(current.max_gyms) : gymUsage(gyms, current.max_gyms).text}</p>
-                <p className="mt-1 text-sm text-muted">
-                  Started {formatDate(current.start_date)}{current.end_date && ` · Ends ${formatDate(current.end_date)}`}
-                </p>
               </div>
-              {!locked && !changing && <Button onClick={() => { setChanging(true); setChangedTo(""); }}>Change plan</Button>}
+              {status === "Active" && !changing && <Button onClick={() => { setChanging(true); setChangedTo(""); }}>Change plan</Button>}
+              {status === "Cancelled" && Boolean(current.is_open) && <Button onClick={() => setDialog(() => ResumeSubscriptionDialog)}>Keep subscription</Button>}
             </div>
+            <p className={`mt-4 ${status === "Active" ? "" : "rounded-lg border border-amber-300 bg-amber-50 p-4"}`}>{summary(current, invoice)}</p>
             <p role="status" className={changedTo ? "mt-4 text-sm font-semibold text-success" : "sr-only"}>
               {changedTo && `You're now on ${changedTo}.`}
             </p>
@@ -77,49 +83,51 @@ export default function Subscription() {
                 onSaved={planChanged} onCancel={() => setChanging(false)}
               />
             )}
+            {status === "Active" && !changing && (
+              <div className="mt-4 border-t border-border pt-3">
+                <RowAction danger onClick={() => setDialog(() => CancelSubscriptionDialog)}>Cancel subscription</RowAction>
+              </div>
+            )}
           </>
-        ) : <p>Your municipality doesn't have a current subscription.</p>}
+        ) : <p>Your municipality doesn't have a subscription. Contact Vigor to start one.</p>}
       </Card>
 
+      {invoice && (
+        <Card>
+          <h2 className="text-xl font-bold text-primary">Next payment</h2>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="text-2xl font-bold">{formatMoney(invoice.amount, invoice.currency)}</span>
+            <StatusBadge status={paymentStatus(invoice)} />
+          </div>
+          <p className="mt-2 text-sm">
+            {status === "Active" ? `Due by ${formatDate(current.end_date)}, for ${billingPeriod(invoice)}.` : "For one month, starting when Vigor records it."}
+          </p>
+          <p className="mt-1 text-sm text-muted">To pay, or to ask about an invoice, email {email}.</p>
+        </Card>
+      )}
+
       <Card>
-        <h2 className="text-xl font-bold text-primary">Payments</h2>
-        <p className="mt-1 text-sm text-muted">
-          To pay, or to cancel your subscription, email{" "}
-          <a href={`mailto:${siteInfo.email}`} className="font-semibold text-primary underline">{siteInfo.email}</a>.
-        </p>
-        {payments.length === 0 && <p className="mt-4 text-muted">No payments yet.</p>}
+        <h2 className="text-xl font-bold text-primary">Payment history</h2>
+        {paid.length === 0 && <p className="mt-4 text-muted">No payments yet.</p>}
         <ul className="mt-2 divide-y divide-border text-sm">
-          {payments.map((payment) => (
+          {paid.map((payment) => (
             <li key={payment.payment_id} className="flex items-center gap-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{billingPeriod(payment)}</p>
-                <p className="text-xs text-muted wrap-anywhere">{paymentDetail(payment)}</p>
+                <p className="text-xs text-muted wrap-anywhere">
+                  {[payment.payment_date && `Paid ${formatDate(payment.payment_date)}`, payment.transaction_reference].filter(Boolean).join(" · ")}
+                </p>
               </div>
               <div className="grid justify-items-end gap-1 sm:flex sm:items-center sm:gap-4">
                 <span className="font-medium">{formatMoney(payment.amount, payment.currency)}</span>
-                <StatusBadge status={isOverdue(payment) ? "Overdue" : payment.payment_status} />
+                <StatusBadge status={paymentStatus(payment)} />
               </div>
             </li>
           ))}
         </ul>
       </Card>
 
-      {others.length > 0 && (
-        <Card>
-          <h2 className="text-xl font-bold text-primary">Other subscriptions</h2>
-          <ul className="mt-2 divide-y divide-border text-sm">
-            {others.map((item) => (
-              <li key={item.subscription_id} className="flex items-center gap-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{item.plan_name} · {formatMoney(item.monthly_price)} / month</p>
-                  <p className="text-xs text-muted">From {formatDate(item.start_date)}{item.end_date && ` to ${formatDate(item.end_date)}`}</p>
-                </div>
-                <StatusBadge status={item.subscription_status} />
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      {Dialog && <Dialog subscription={current} onSaved={reload} onClose={() => setDialog(null)} />}
     </div>
   );
 }

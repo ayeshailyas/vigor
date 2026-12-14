@@ -328,4 +328,5 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
 ('005_create_plan_requests'),
 ('006_create_user_sessions'),
 ('007_add_account_management'),
-('008_add_plan_gym_limits');
+('008_add_plan_gym_limits'),
+('009_start_prepaid_billing');

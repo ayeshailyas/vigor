@@ -20,15 +20,12 @@ const styles = {
   Closed: neutral,
   // Subscriptions
   Active: good,
-  Suspended: bad,
-  Expired: neutral,
+  Expired: bad,
   Inactive: neutral,
-  "Setting up": waiting,
-  // Payments
-  Successful: good,
-  Overdue: bad,
-  Failed: bad,
-  Refunded: neutral,
+  "Due soon": waiting,
+  // Invoices
+  Unpaid: waiting,
+  Paid: good,
   // Equipment condition
   Good: good,
   Fair: info,

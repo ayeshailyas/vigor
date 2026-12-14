@@ -3,7 +3,12 @@ import Button from "../Button";
 import Dialog from "./Dialog";
 import { useAuth } from "../../context/auth";
 
-// Shown when someone logs in while their municipality has no active subscription.
+const reasons = {
+  Pending: "It opens when Vigor receives your first payment.",
+  Expired: "It opens again when Vigor receives your next payment.",
+};
+
+// Shown when someone logs in while their municipality has no open subscription.
 // Managers can go on to the subscription page. Other staff can only log out.
 export default function InactiveSubscriptionDialog({ data }) {
   const { user, logout } = useAuth();
@@ -19,7 +24,7 @@ export default function InactiveSubscriptionDialog({ data }) {
       </p>
       <p className="mt-3">
         {user.is_manager
-          ? "Contact Vigor to activate it. You can still see your plan and payments."
+          ? `${reasons[data.current?.subscription_status] ?? "Contact Vigor to start again."} You can still see your plan and payments.`
           : "Please contact your municipality for help."}
       </p>
       <div className="mt-6 flex justify-end gap-3">
