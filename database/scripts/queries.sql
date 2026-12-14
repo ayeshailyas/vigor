@@ -409,25 +409,25 @@ VALUES (?, ?, ?, 'Cancelled', 'Cancelled by the member.');
 -- ============================================================================
 
 -- Active plans.
-SELECT plan_id, plan_name, monthly_price, description
+SELECT plan_id, plan_name, monthly_price, max_gyms, description
 FROM SubscriptionPlans
 WHERE is_active = TRUE
 ORDER BY monthly_price;
 
 -- Params: plan_id
-SELECT plan_id, plan_name, monthly_price, description, is_active
+SELECT plan_id, plan_name, monthly_price, max_gyms, description, is_active
 FROM SubscriptionPlans
 WHERE plan_id = ?;
 
 -- Admin creates a plan.
--- Params: plan_name, monthly_price, description
-INSERT INTO SubscriptionPlans (plan_name, monthly_price, description)
-VALUES (?, ?, ?);
+-- Params: plan_name, monthly_price, max_gyms (NULL for no limit), description
+INSERT INTO SubscriptionPlans (plan_name, monthly_price, max_gyms, description)
+VALUES (?, ?, ?, ?);
 
 -- Admin updates a plan or activates/deactivates it. Existing subscriptions keep their stored price.
--- Params: plan_name, monthly_price, description, is_active, plan_id
+-- Params: plan_name, monthly_price, max_gyms, description, is_active, plan_id
 UPDATE SubscriptionPlans
-SET plan_name = ?, monthly_price = ?, description = ?, is_active = ?
+SET plan_name = ?, monthly_price = ?, max_gyms = ?, description = ?, is_active = ?
 WHERE plan_id = ?;
 
 -- Create a subscription as Pending. Copies the plan's current price; inactive plans insert 0 rows.

@@ -29,6 +29,7 @@ SELECT
   e.entity_name,
   s.subscription_id,
   p.plan_name,
+  p.max_gyms,
   s.subscription_status,
   s.monthly_price,
   s.start_date,

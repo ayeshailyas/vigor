@@ -63,6 +63,56 @@ def handle_db_error(e: Error, conflict_detail: str | None = None):
         raise HTTPException(status_code=400, detail=f"Invalid input value: {e.msg}")
     raise HTTPException(status_code=500, detail=f"Database error: {e.msg}")
 
+def parse_max_gyms(value):
+    # None means the plan has no limit.
+    if value is not None and (
+        not isinstance(value, int) or isinstance(value, bool) or value < 1
+    ):
+        raise HTTPException(
+            status_code=400, detail="max_gyms must be a whole number of 1 or more, or null"
+        )
+    return value
+
+def assert_room_for_gym(cursor, entity_id: int):
+    """Refuses another open gym when the city's active plan is full.
+
+    Call it in the same transaction as the change. Locking the city makes two
+    requests at once take turns, so they can't both use the last place.
+    """
+    cursor.execute(
+        "SELECT entity_id FROM MunicipalEntities WHERE entity_id = %s FOR UPDATE",
+        (entity_id,),
+    )
+    cursor.fetchone()
+    cursor.execute(
+        """
+        SELECT p.plan_name, p.max_gyms
+        FROM MunicipalSubscriptions s
+        JOIN SubscriptionPlans p ON p.plan_id = s.plan_id
+        WHERE s.entity_id = %s AND s.subscription_status = 'Active'
+        """,
+        (entity_id,),
+    )
+    plan = cursor.fetchone()
+    if not plan or plan["max_gyms"] is None:
+        return
+
+    # A locking read sees gyms added while this request waited its turn.
+    cursor.execute(
+        """
+        SELECT gym_id FROM OutdoorGyms
+        WHERE entity_id = %s AND is_active = TRUE
+        FOR SHARE
+        """,
+        (entity_id,),
+    )
+    if len(cursor.fetchall()) >= plan["max_gyms"]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The {plan['plan_name']} plan's limit for open gyms is {plan['max_gyms']}. "
+            "Close one first, or contact Vigor to change plans.",
+        )
+
 def assert_entity_access(current_user: dict, entity_id: int):
     if current_user["role"] == "Admin":
         return
@@ -1136,6 +1186,7 @@ def create_gym(
     try:
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
+        assert_room_for_gym(cursor, entity_id)
         cursor.execute(
             """
             INSERT INTO OutdoorGyms (
@@ -1225,6 +1276,9 @@ def update_gym(
 
         if not isinstance(is_active, bool):
             raise HTTPException(status_code=400, detail="is_active must be a boolean")
+
+        if is_active and not existing["is_active"]:
+            assert_room_for_gym(cursor, existing["entity_id"])
 
         cursor.execute(
             """
@@ -2406,7 +2460,7 @@ def list_subscription_plans():
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT plan_id, plan_name, monthly_price, description, is_active
+            SELECT plan_id, plan_name, monthly_price, max_gyms, description, is_active
             FROM SubscriptionPlans
             ORDER BY monthly_price ASC, plan_name ASC
             """
@@ -2429,7 +2483,7 @@ def get_subscription_plan(plan_id: int):
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT plan_id, plan_name, monthly_price, description,
+            SELECT plan_id, plan_name, monthly_price, max_gyms, description,
                    is_active, created_at, updated_at
             FROM SubscriptionPlans
             WHERE plan_id = %s
@@ -2455,6 +2509,7 @@ def create_subscription_plan(
 ):
     plan_name = (body.get("plan_name") or "").strip()
     monthly_price = body.get("monthly_price")
+    max_gyms = parse_max_gyms(body.get("max_gyms"))
     description = body.get("description")
 
     if (
@@ -2474,17 +2529,17 @@ def create_subscription_plan(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            INSERT INTO SubscriptionPlans (plan_name, monthly_price, description)
-            VALUES (%s, %s, %s)
+            INSERT INTO SubscriptionPlans (plan_name, monthly_price, max_gyms, description)
+            VALUES (%s, %s, %s, %s)
             """,
-            (plan_name, monthly_price, description),
+            (plan_name, monthly_price, max_gyms, description),
         )
         conn.commit()
 
         new_plan_id = cursor.lastrowid
         cursor.execute(
             """
-            SELECT plan_id, plan_name, monthly_price, description,
+            SELECT plan_id, plan_name, monthly_price, max_gyms, description,
                    is_active, created_at, updated_at
             FROM SubscriptionPlans
             WHERE plan_id = %s
@@ -2515,7 +2570,7 @@ def update_subscription_plan(
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT plan_id, plan_name, monthly_price, description, is_active
+            SELECT plan_id, plan_name, monthly_price, max_gyms, description, is_active
             FROM SubscriptionPlans
             WHERE plan_id = %s
             """,
@@ -2543,6 +2598,7 @@ def update_subscription_plan(
         else:
             monthly_price = existing["monthly_price"]
 
+        max_gyms = parse_max_gyms(body.get("max_gyms", existing["max_gyms"]))
         description = body.get("description", existing["description"])
         is_active = body.get("is_active", bool(existing["is_active"]))
 
@@ -2552,16 +2608,17 @@ def update_subscription_plan(
         cursor.execute(
             """
             UPDATE SubscriptionPlans
-            SET plan_name = %s, monthly_price = %s, description = %s, is_active = %s
+            SET plan_name = %s, monthly_price = %s, max_gyms = %s, description = %s,
+                is_active = %s
             WHERE plan_id = %s
             """,
-            (plan_name, monthly_price, description, is_active, plan_id),
+            (plan_name, monthly_price, max_gyms, description, is_active, plan_id),
         )
         conn.commit()
 
         cursor.execute(
             """
-            SELECT plan_id, plan_name, monthly_price, description,
+            SELECT plan_id, plan_name, monthly_price, max_gyms, description,
                    is_active, created_at, updated_at
             FROM SubscriptionPlans
             WHERE plan_id = %s
@@ -2600,7 +2657,7 @@ def list_entity_subscriptions(
 
         cursor.execute(
             """
-            SELECT entity_id, entity_name, subscription_id, plan_name,
+            SELECT entity_id, entity_name, subscription_id, plan_name, max_gyms,
                    subscription_status, monthly_price, start_date, end_date
             FROM vw_municipal_subscription_summary
             WHERE entity_id = %s AND subscription_id IS NOT NULL

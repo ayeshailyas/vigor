@@ -16,11 +16,11 @@ INSERT INTO MunicipalEntities (entity_id, entity_name, contact_email, contact_ph
 (3, 'Northfield Township', 'clerk@northfield.example', '555-014-3003', '1 Town Hall Lane, Northfield', TRUE),
 (4, 'New York City Outdoor Fitness', 'gyms@nycfitness.example', '555-014-4004', 'New York, NY', TRUE);
 
-INSERT INTO SubscriptionPlans (plan_id, plan_name, monthly_price, description, is_active) VALUES
-(1, 'Starter', 49.00, 'Listing and maintenance tools for a small recreation department.', TRUE),
-(2, 'Municipal', 149.00, 'Gym management, inventory, and maintenance workflow for a city department.', TRUE),
-(3, 'Legacy Pilot', 29.00, 'Retired pilot plan. Existing history stays; new purchases are closed.', FALSE),
-(4, 'Regional', 399.00, 'For large cities and park districts with many gyms across several departments.', TRUE);
+INSERT INTO SubscriptionPlans (plan_id, plan_name, monthly_price, max_gyms, description, is_active) VALUES
+(1, 'Starter', 49.00, 5, 'Listing and maintenance tools for a small recreation department.', TRUE),
+(2, 'Municipal', 149.00, 10, 'Gym management, inventory, and maintenance workflow for a city department.', TRUE),
+(3, 'Legacy Pilot', 29.00, NULL, 'Retired pilot plan. Existing history stays; new purchases are closed.', FALSE),
+(4, 'Regional', 399.00, 15, 'For large cities and park districts with many gyms across several departments.', TRUE);
 
 INSERT INTO Users (user_id, entity_id, email, password_hash, first_name, last_name, role, is_manager, is_active, created_at) VALUES
 (1, NULL, 'maya.chen@example.com', '$2b$10$1VFFxD0CkK.Yzg41SfQcXeJo88Ta.4DKt.xQJ4A2ULvWboSC4UuHa', 'Maya', 'Chen', 'Member', FALSE, TRUE, '2025-09-14 15:20:00'),

@@ -32,13 +32,15 @@ CREATE TABLE SubscriptionPlans (
   plan_id       INT           NOT NULL AUTO_INCREMENT,
   plan_name     VARCHAR(100)  NOT NULL,
   monthly_price DECIMAL(10,2) NOT NULL,
+  max_gyms      INT           NULL, -- most open gyms allowed; NULL means no limit
   description   TEXT          NULL,
   is_active     BOOLEAN       NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (plan_id),
   UNIQUE KEY uq_subscription_plans_name (plan_name),
-  CONSTRAINT chk_plan_price CHECK (monthly_price >= 0)
+  CONSTRAINT chk_plan_price CHECK (monthly_price >= 0),
+  CONSTRAINT chk_plan_max_gyms CHECK (max_gyms >= 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Member and Admin: entity_id NULL. Staff: entity_id required.
@@ -325,4 +327,5 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
 ('001_create_initial_tables'),
 ('005_create_plan_requests'),
 ('006_create_user_sessions'),
-('007_add_account_management');
+('007_add_account_management'),
+('008_add_plan_gym_limits');
