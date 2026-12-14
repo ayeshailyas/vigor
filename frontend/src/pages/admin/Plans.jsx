@@ -9,6 +9,7 @@ import RowAction from "../../components/dashboard/RowAction";
 import TextArea from "../../components/dashboard/TextArea";
 import { api } from "../../services/api";
 import { formatMoney } from "../../utils/format";
+import { gymLimit } from "../../utils/plans";
 
 export default function Plans() {
   const { data, reload } = useOutletContext();
@@ -19,8 +20,13 @@ export default function Plans() {
   const [editing, setEditing] = useState(null);
   const [toggling, setToggling] = useState(null);
 
-  async function savePlan({ plan_name, monthly_price, description }) {
-    const body = { plan_name, monthly_price: Number(monthly_price), description: description || null };
+  async function savePlan({ plan_name, monthly_price, max_gyms, description }) {
+    const body = {
+      plan_name,
+      monthly_price: Number(monthly_price),
+      max_gyms: max_gyms ? Number(max_gyms) : null,
+      description: description || null,
+    };
     if (editing.plan_id) await api.put(`/api/subscription-plans/${editing.plan_id}`, body);
     else await api.post("/api/subscription-plans", body);
     await reload();
@@ -47,7 +53,8 @@ export default function Plans() {
           <span className="text-3xl font-bold">{formatMoney(plan.monthly_price)}</span>
           <span className="text-sm text-muted"> / month</span>
         </p>
-        <p className="mt-3 flex-1 text-sm text-muted">{plan.description}</p>
+        <p className="mt-2 text-sm font-medium">{gymLimit(plan.max_gyms)}</p>
+        <p className="mt-2 flex-1 text-sm text-muted">{plan.description}</p>
         <div className="mt-4 flex items-center gap-4 border-t border-border pt-4">
           <span className="flex-1 text-sm">{count} active {count === 1 ? "subscriber" : "subscribers"}</span>
           <RowAction onClick={() => setEditing(plan)}>Edit</RowAction>
@@ -87,9 +94,16 @@ export default function Plans() {
             label="Monthly price (USD)" name="monthly_price" type="number" min="0" step="0.01"
             defaultValue={editing.monthly_price} required
           />
+          <div className="grid gap-2">
+            <Input
+              label="Max gyms" name="max_gyms" type="number" min="1" step="1"
+              defaultValue={editing.max_gyms ?? ""} aria-describedby="max-gyms-help"
+            />
+            <p id="max-gyms-help" className="text-sm text-muted">The most gyms a city can have open on this plan. Leave it blank for no limit.</p>
+          </div>
           <TextArea label="Description" name="description" defaultValue={editing.description ?? ""} />
           {editing.plan_id && (
-            <p className="text-sm text-muted">A new price only applies to new subscriptions. Current subscribers keep the price they signed up at.</p>
+            <p className="text-sm text-muted">A new price only applies to new subscriptions. A new gym limit applies to everyone on the plan, but gyms that are already open stay open.</p>
           )}
         </FormDialog>
       )}

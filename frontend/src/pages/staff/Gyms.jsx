@@ -12,6 +12,7 @@ import Select from "../../components/dashboard/Select";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import Table from "../../components/dashboard/Table";
 import { api } from "../../services/api";
+import { gymUsage } from "../../utils/plans";
 
 const CONDITIONS = ["Good", "Fair", "Poor", "Needs Repair"];
 
@@ -23,7 +24,8 @@ function availableTypes(gym, equipmentTypes) {
 
 export default function Gyms() {
   const { data, reload } = useOutletContext();
-  const { entity, equipmentTypes, gyms } = data;
+  const { current, entity, equipmentTypes, gyms } = data;
+  const usage = gymUsage(gyms, current.max_gyms);
   // { gym, item } while editing, or { gym } while adding.
   const [editing, setEditing] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -46,8 +48,17 @@ export default function Gyms() {
   return (
     <div>
       <PageHeader title="Gyms & equipment" description="Add your gyms, and keep each one's equipment list up to date.">
-        <Button onClick={() => setGymDialog({ type: "save" })}>Add gym</Button>
+        <div className="flex items-center gap-4">
+          <span className="text-sm text-muted">{usage.text}</span>
+          <Button onClick={() => setGymDialog({ type: "save" })} disabled={usage.isFull}>Add gym</Button>
+        </div>
       </PageHeader>
+
+      {usage.isFull && (
+        <p className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4">
+          You've reached your plan's limit. {current.plan_name} allows {current.max_gyms} open at a time. To add or reopen one, close another or contact Vigor to change plans.
+        </p>
+      )}
 
       {gyms.length === 0 && <p className="text-muted">Your municipality has no gyms yet.</p>}
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -61,7 +72,8 @@ export default function Gyms() {
               <div className="flex gap-4">
                 <RowAction onClick={() => setGymDialog({ type: "save", gym })} aria-label={`Edit ${gym.gym_name}`}>Edit</RowAction>
                 <RowAction
-                  danger={Boolean(gym.is_active)} onClick={() => setGymDialog({ type: "status", gym })}
+                  danger={Boolean(gym.is_active)} disabled={!gym.is_active && usage.isFull}
+                  onClick={() => setGymDialog({ type: "status", gym })}
                   aria-label={`${gym.is_active ? "Close" : "Reopen"} ${gym.gym_name}`}
                 >
                   {gym.is_active ? "Close" : "Reopen"}

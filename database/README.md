@@ -58,7 +58,7 @@ Afterwards, log in to the app again.
 
 ## Updating an existing database
 
-Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without `006_create_user_sessions.sql` and `007_add_account_management.sql`.
+Do this after pulling changes that add files to `database/migrations/`. It keeps your data. In production, do it before deploying the backend: login fails without `006_create_user_sessions.sql` and `007_add_account_management.sql`, and plans and adding gyms fail without `008_add_plan_gym_limits.sql`.
 
 From the project root, with a MySQL account that can create tables:
 

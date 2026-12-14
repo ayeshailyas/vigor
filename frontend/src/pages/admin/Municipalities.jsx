@@ -11,10 +11,10 @@ import RowAction from "../../components/dashboard/RowAction";
 import StatusBadge from "../../components/dashboard/StatusBadge";
 import { api } from "../../services/api";
 import { isOnboarding } from "../../utils/onboarding";
+import { gymUsage } from "../../utils/plans";
 import { municipalitySheets } from "../../utils/reports";
 
 function MunicipalityCard({ entity, payments, onEdit, reload }) {
-  const gymCount = entity.gyms.filter((gym) => gym.is_active).length;
   return (
     <Card className="min-w-0">
       <div className="flex items-start justify-between gap-3">
@@ -24,7 +24,7 @@ function MunicipalityCard({ entity, payments, onEdit, reload }) {
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
         <StatusBadge status={entity.current?.subscription_status ?? "Inactive"} />
         {entity.current && <span>{entity.current.plan_name} plan</span>}
-        <span className="text-muted">{gymCount} active {gymCount === 1 ? "gym" : "gyms"}</span>
+        <span className="text-muted">{gymUsage(entity.gyms, entity.current?.max_gyms).text}</span>
         {isOnboarding(entity, payments) && (
           <Link to="/admin/onboarding" className="font-semibold text-primary underline-offset-4 hover:underline">Finish setup</Link>
         )}
