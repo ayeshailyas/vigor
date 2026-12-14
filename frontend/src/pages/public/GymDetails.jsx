@@ -75,7 +75,7 @@ function Gym({ id, passedGym }) {
           )}
           <GymInfo gym={gym} />
           {(equipment || !gymError) && (
-            <div className="mt-8 grid gap-5">
+            <div className="mt-5 grid gap-5">
               <GymEquipment equipment={equipment} requests={requests ?? []} />
               <GymReviews gym={gym} onChange={loadGym} />
               <GymRequests gym={gym} equipment={equipment} requests={requests} error={requestsError} onChange={loadRequests} />

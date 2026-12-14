@@ -1,54 +1,65 @@
 import { Accessibility, MapPin, Navigation, QrCode } from "lucide-react";
+import Card from "../Card";
 import GymRating from "../gyms/GymRating";
 import { directionsUrl, hasCoordinates } from "../../utils/distance";
 
-// The gym's name, address, coordinates, and accessibility details.
+function Detail({ icon: Icon, title, children }) {
+  return (
+    <section className="min-w-0">
+      <h2 className="flex items-center gap-2 font-bold text-primary">
+        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" /> {title}
+      </h2>
+      <div className="mt-1.5 text-sm wrap-anywhere">{children}</div>
+    </section>
+  );
+}
+
+// The gym's name, rating, directions, location, and accessibility details.
 export default function GymInfo({ gym }) {
   const located = hasCoordinates(gym);
+  const open = gym.is_active !== 0;
 
   return (
-    <div className="mt-4 grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-      <div className="min-w-0">
-        <h1 className="text-4xl font-bold text-primary wrap-anywhere">{gym.gym_name}</h1>
-        <p className="mt-2 text-sm"><GymRating gym={gym} /></p>
-
-        <p className="mt-4 flex items-start gap-2">
-          <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" /> {gym.address}
-        </p>
-        <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 pl-7 text-sm">
-          {[["Latitude", gym.latitude], ["Longitude", gym.longitude]].map(([name, value]) => (
-            <div key={name} className="flex gap-1.5">
-              <dt className="text-muted">{name}</dt>
-              <dd>{located ? Number(value) : "Not listed"}</dd>
-            </div>
-          ))}
-        </dl>
+    <Card className="mt-4 min-w-0">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-3xl font-bold text-primary wrap-anywhere sm:text-4xl">{gym.gym_name}</h1>
+          <p className="mt-2 text-sm"><GymRating gym={gym} /></p>
+        </div>
         <a
           href={directionsUrl(gym)} target="_blank" rel="noreferrer"
-          className="mt-2 ml-7 inline-flex items-center gap-2 py-1 font-semibold text-primary underline-offset-4 hover:underline"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 font-medium text-white transition-colors hover:bg-primary-hover"
         >
           <Navigation className="h-4 w-4" aria-hidden="true" /> Get directions
           <span className="sr-only">in Google Maps (opens in a new tab)</span>
         </a>
       </div>
 
-      <div className="min-w-0">
-        <section className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="flex items-center gap-2 font-bold text-primary">
-            <Accessibility className="h-5 w-5" aria-hidden="true" /> Accessibility
-          </h2>
-          <p className={`mt-1 ${gym.accessibility_info ? "" : "text-muted"}`}>
+      <div className={`mt-6 grid gap-6 border-t border-border pt-6 sm:grid-cols-2 ${open ? "lg:grid-cols-3" : ""}`}>
+        <Detail icon={MapPin} title="Location">
+          <p>{gym.address}</p>
+          <dl className="mt-1 flex flex-wrap gap-x-4 text-muted">
+            {[["Latitude", gym.latitude], ["Longitude", gym.longitude]].map(([name, value]) => (
+              <div key={name} className="flex gap-1.5">
+                <dt>{name}</dt>
+                <dd>{located ? Number(value) : "Not listed"}</dd>
+              </div>
+            ))}
+          </dl>
+        </Detail>
+
+        <Detail icon={Accessibility} title="Accessibility">
+          <p className={gym.accessibility_info ? "" : "text-muted"}>
             {gym.accessibility_info || "No accessibility information has been added yet."}
           </p>
-        </section>
+        </Detail>
 
-        {gym.is_active !== 0 && (
-          <p className="mt-4 flex items-center gap-2 text-sm text-muted">
-            <QrCode className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-            Working out here? Scan the QR code at the gym with your phone's camera to check in.
-          </p>
+        {open && (
+          <Detail icon={QrCode} title="Check in">
+            <p>Scan the QR code at the gym with your phone's camera.</p>
+          </Detail>
         )}
       </div>
-    </div>
+    </Card>
   );
 }
