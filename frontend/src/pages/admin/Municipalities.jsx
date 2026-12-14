@@ -35,7 +35,7 @@ function MunicipalityCard({ entity, payments, onEdit, reload }) {
 
       <div className="mt-4 border-t border-border pt-4">
         <AccountManager
-          title="Employees" noun="employee" accounts={entity.staff} canHaveManagers
+          title="Staff" noun="staff member" accounts={entity.staff} canHaveManagers
           path={`/api/municipal-entities/${entity.entity_id}/staff`} reload={reload}
         />
       </div>
@@ -53,13 +53,13 @@ export default function Municipalities() {
   const sections = [
     {
       title: "Active",
-      description: "Their subscription is active, so employees can use their dashboard.",
+      description: "Their subscription is active, so staff can use their dashboard.",
       empty: "No municipality has an active subscription.",
       items: entities.filter(isActive),
     },
     {
       title: "Inactive",
-      description: "Their subscription is pending, suspended, ended, or was never started. Employees can't use their dashboard.",
+      description: "Their subscription is pending, suspended, ended, or was never started. Staff can't use their dashboard.",
       empty: "Every municipality has an active subscription.",
       items: entities.filter((entity) => !isActive(entity)),
     },
@@ -79,7 +79,7 @@ export default function Municipalities() {
 
   return (
     <div>
-      <PageHeader title="Municipalities" description="Contact details and employee accounts. Create a city's first manager, and they can add the rest of their team.">
+      <PageHeader title="Municipalities" description="Contact details and staff accounts. Create a city's first manager, and they can add the rest of their team.">
         <div className="flex flex-wrap items-start gap-3">
           <ExportButton name="municipalities" getSheets={() => municipalitySheets(entities)} />
           <Button onClick={() => setEditing({})}>New municipality</Button>

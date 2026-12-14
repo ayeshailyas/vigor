@@ -23,7 +23,7 @@ A member has one review per gym, highlighted in its usual place in the list. The
 - **History:** each request lists when it was reported, each status change, and each update, with who made it.
 - **Updates:** any member can add one to an open request. They're rows in `MaintenanceUpdates` with the same previous and new status, so the status doesn't change. Staff see them in their dashboard.
 - **Cancelling:** only whoever reported it can, while it's open. The page learns which requests are theirs from `GET /api/users/me/maintenance-requests`.
-- **Names:** a first name and last initial, for members and staff.
+- **Names:** a first name and last initial, for members and staff. Updates from staff also name their municipality.
 
 ## Photos
 

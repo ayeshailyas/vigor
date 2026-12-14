@@ -7,7 +7,7 @@ import PageHeader from "../../components/dashboard/PageHeader";
 import RowAction from "../../components/dashboard/RowAction";
 import { gymSheet } from "../../utils/reports";
 
-// The QR codes Vigor posts at each gym. City employees manage the gyms themselves.
+// The QR codes Vigor posts at each gym. City staff manage the gyms themselves.
 export default function CheckinInstallation() {
   const { data } = useOutletContext();
   const [codeFor, setCodeFor] = useState(null);
@@ -25,7 +25,7 @@ export default function CheckinInstallation() {
         {data.entities.map((entity) => (
           <Card key={entity.entity_id} className="min-w-0">
             <h2 className="text-xl font-bold text-primary">{entity.entity_name}</h2>
-            {entity.gyms.length === 0 && <p className="mt-2 text-sm text-muted">No gyms yet. The city's employees add them.</p>}
+            {entity.gyms.length === 0 && <p className="mt-2 text-sm text-muted">No gyms yet. The city's staff add them.</p>}
             <ul className="mt-2 divide-y divide-border">
               {entity.gyms.map((gym) => (
                 <li key={gym.gym_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">

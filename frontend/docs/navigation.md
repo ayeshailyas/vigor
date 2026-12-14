@@ -14,7 +14,7 @@ Every page belongs to one of three groups:
 |---|---|---|---|
 | Visitor | `PublicLayout` | Home, Explore Gyms, For Cities, then Log in and Sign up | Home |
 | Member | `PublicLayout` | Explore Gyms, My Activity, My Reviews, My Requests | Explore Gyms |
-| Staff | `DashboardLayout` | Overview, Maintenance, Gyms & equipment, Subscription, and Team for managers | Overview |
+| Staff | `DashboardLayout` | Overview, Maintenance, Gyms. Managers also get Subscription and Team | Overview |
 | Admin | `DashboardLayout` | Overview, Cities, Billing, and Vigor team groups | Overview |
 
 - **Account menu:** Settings and Log out for everyone signed in (`AccountMenu`).
@@ -25,7 +25,7 @@ Every page belongs to one of three groups:
 
 Where login and logout lead is in [Authentication](authentication.md#route-access).
 
-The side menu is titled Admin dashboard, Manager dashboard, or Staff dashboard. Managers are staff with `is_manager` set.
+The side menu is titled Admin dashboard, Manager dashboard, or Staff dashboard. Managers are staff with `is_manager` set. See [Staff and manager dashboards](staff-dashboard.md).
 
 ## Adding a page
 

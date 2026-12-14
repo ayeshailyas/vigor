@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Button from "../Button";
 import AddAccountDialog from "./AddAccountDialog";
 import OptionDialog from "./OptionDialog";
 import RowAction from "./RowAction";
@@ -11,7 +12,7 @@ function Tag({ children, className = "bg-gray-100 text-gray-700" }) {
 }
 
 // Lists accounts, with adding and managing them. `path` is the endpoint that
-// creates them. `noun` is what one is called, like "employee".
+// creates them. `noun` is what one is called, like "staff member".
 export default function AccountManager({ title, noun, accounts, path, canHaveManagers = false, reload }) {
   const { user: me } = useAuth();
   const [adding, setAdding] = useState(false);
@@ -37,8 +38,8 @@ export default function AccountManager({ title, noun, accounts, path, canHaveMan
       ...(canHaveManagers ? [{
         label: account.is_manager ? "Remove as manager" : "Make manager",
         text: account.is_manager
-          ? "They keep their employee account but can't manage other people's."
-          : "They can add, reset, and deactivate this city's employee accounts, including other managers.",
+          ? "They keep their staff account but can't manage other people's or the subscription."
+          : "They can manage this city's staff accounts, including other managers, and see and change its subscription.",
         onSubmit: async () => {
           await api.patch(`${path}/${account.user_id}`, { is_manager: !account.is_manager });
           await reload();
@@ -60,7 +61,7 @@ export default function AccountManager({ title, noun, accounts, path, canHaveMan
     <>
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">{title}</h3>
-        <RowAction onClick={() => setAdding(true)}>Add {noun}</RowAction>
+        <Button variant="outline" onClick={() => setAdding(true)}>Add {noun}</Button>
       </div>
       {rows.length === 0 ? <p className="mt-2 text-sm text-muted">No {noun}s yet.</p> : (
         <ul className="mt-1 divide-y divide-border text-sm">

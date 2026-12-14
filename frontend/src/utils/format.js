@@ -1,7 +1,9 @@
-export const REQUEST_STATUSES = ["Pending", "In Progress", "Resolved", "Rejected", "Cancelled"];
-
 export function isOpen(request) {
   return request.request_status === "Pending" || request.request_status === "In Progress";
+}
+
+export function equipmentName(request) {
+  return request.equipment_name ?? "Something else at this gym";
 }
 
 // The API sends dates as YYYY-MM-DD and timestamps in UTC without a zone.
@@ -29,6 +31,13 @@ export function formatWeekdayTime(value) {
 
 export function daysSince(value) {
   return Math.max(0, Math.floor((Date.now() - parseDate(value)) / (1000 * 60 * 60 * 24)));
+}
+
+// "today", "1 day ago", "12 days ago"
+export function daysAgo(value) {
+  const days = daysSince(value);
+  if (days === 0) return "today";
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 // Local date as YYYY-MM-DD, for date inputs and comparing with API dates.

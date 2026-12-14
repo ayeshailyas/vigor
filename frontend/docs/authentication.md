@@ -183,7 +183,7 @@ These checks confirm that an email looks valid, not that the address exists.
 | `/`, `/login`, `/register` | Signed-out visitors | Redirected as described below |
 | `/choose-password` | Anyone with a temporary password | `/login`, or their landing page |
 | `/account` and its subpages | Members | Signed out: `/login`. Staff and admins: their settings |
-| `/staff/team` | Managers | Other staff: `/staff` |
+| `/staff/subscription`, `/staff/team` | Managers | Other staff: `/staff` |
 | `/staff` and its other subpages | Staff | Signed out: `/login`. Other roles: their own page |
 | `/admin` and its subpages | Admin | Signed out: `/login`. Other roles: their own page |
 
@@ -263,5 +263,5 @@ Backend details from 5xx errors are never shown, because they can contain databa
 - **An idle page doesn't notice that its session ended** until it makes a request that needs login.
 - **There's no "Forgot password?" link.** It needs an email service. Until then, an admin or manager resets passwords for staff. Members have no page for this, but an admin can call the reset endpoint.
 - **Deactivated accounts can't be reactivated** from the app, and their email can't be used for a new account.
-- **Suspending a subscription only blocks employees on screen.** The backend still accepts their requests.
+- **Suspending a subscription only blocks staff on screen.** The backend still accepts their requests.
 - **There is no "log out everywhere" button or list of devices.** The `UserSessions` table supports adding them.

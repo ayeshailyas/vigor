@@ -25,7 +25,9 @@ import Admins from "./pages/admin/Admins";
 
 import StaffOverview from "./pages/staff/Overview";
 import StaffMaintenance from "./pages/staff/Maintenance";
+import StaffGym from "./pages/staff/Gym";
 import StaffGyms from "./pages/staff/Gyms";
+import NewGym from "./pages/staff/NewGym";
 import StaffSubscription from "./pages/staff/Subscription";
 import StaffTeam from "./pages/staff/Team";
 
@@ -106,6 +108,8 @@ function App() {
                   <Route index element={<StaffOverview />} />
                   <Route path="maintenance" element={<StaffMaintenance />} />
                   <Route path="gyms" element={<StaffGyms />} />
+                  <Route path="gyms/new" element={<NewGym />} />
+                  <Route path="gyms/:id" element={<StaffGym />} />
                   <Route path="subscription" element={<StaffSubscription />} />
                   <Route path="team" element={<StaffTeam />} />
                   <Route path="settings" element={<Settings />} />

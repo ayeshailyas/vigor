@@ -11,7 +11,7 @@
 | `/account/requests` | `pages/account/Requests.jsx`: follow, update, and cancel maintenance requests | `GET /api/users/me/maintenance-requests`, `POST /api/maintenance-requests/{request_id}/updates`, `DELETE /api/maintenance-requests/{request_id}` |
 | `/account/settings` | `pages/account/Settings.jsx`: details, password, deactivation | `PUT` and `DELETE /api/users/me`, `PUT /api/users/me/password` |
 
-These pages are for members. Staff and admins have the same Settings page inside their dashboard, at `/staff/settings` and `/admin/settings`. Only Pending and In Progress requests can be cancelled. Reviews and requests can also be managed on each gym's page; see [Gym pages](gym-pages.md).
+These pages are for members. Staff and admins have the same Settings page inside their dashboard, at `/staff/settings` and `/admin/settings`. Staff also see their municipality's contact details there, which only Vigor admins can change. Only Pending and In Progress requests can be cancelled. Reviews and requests can also be managed on each gym's page; see [Gym pages](gym-pages.md).
 
 `utils/checkins.js` works out the calendar, streak, and totals in the visitor's own time zone. Weeks start on Sunday. A streak counts weeks in a row with at least one check-in, and the current week doesn't break it until it's over.
 

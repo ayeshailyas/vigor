@@ -1,140 +1,54 @@
-import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import Button from "../../components/Button";
 import Card from "../../components/Card";
-import Input from "../../components/Input";
-import FormDialog from "../../components/dashboard/FormDialog";
-import GymDialog from "../../components/dashboard/GymDialog";
-import GymStatusDialog from "../../components/dashboard/GymStatusDialog";
 import PageHeader from "../../components/dashboard/PageHeader";
-import RowAction from "../../components/dashboard/RowAction";
-import Select from "../../components/dashboard/Select";
 import StatusBadge from "../../components/dashboard/StatusBadge";
-import Table from "../../components/dashboard/Table";
-import { api } from "../../services/api";
+import GymLimitNote from "../../components/staff/GymLimitNote";
+import { isOpen } from "../../utils/format";
 import { gymUsage } from "../../utils/plans";
 
-const CONDITIONS = ["Good", "Fair", "Poor", "Needs Repair"];
-
-// Types this gym doesn't list yet; the database allows one row per type.
-function availableTypes(gym, equipmentTypes) {
-  return equipmentTypes.filter((type) => type.is_active
-    && !gym.inventory.some((item) => item.equipment_type_id === type.equipment_type_id));
-}
+const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 export default function Gyms() {
-  const { data, reload } = useOutletContext();
-  const { current, entity, equipmentTypes, gyms } = data;
-  const usage = gymUsage(gyms, current.max_gyms);
-  // { gym, item } while editing, or { gym } while adding.
-  const [editing, setEditing] = useState(null);
-  const [removing, setRemoving] = useState(null);
-  // The open gym dialog: { type: "save" | "status", gym }. No gym means a new one.
-  const [gymDialog, setGymDialog] = useState(null);
-
-  async function saveItem({ equipment_type_id, quantity, condition_status }) {
-    const path = `/api/gyms/${editing.gym.gym_id}/inventory`;
-    const body = { quantity: Number(quantity), condition_status };
-    if (editing.item) await api.put(`${path}/${editing.item.equipment_type_id}`, body);
-    else await api.post(path, { ...body, equipment_type_id: Number(equipment_type_id) });
-    await reload();
-  }
-
-  async function removeItem() {
-    await api.delete(`/api/gyms/${removing.gym.gym_id}/inventory/${removing.item.equipment_type_id}`);
-    await reload();
-  }
+  const { data } = useOutletContext();
+  const navigate = useNavigate();
+  const { gyms, maxGyms, requests } = data;
+  const usage = gymUsage(gyms, maxGyms);
+  // Open gyms first, then by name.
+  const sorted = [...gyms].sort((a, b) => b.is_active - a.is_active || a.gym_name.localeCompare(b.gym_name));
 
   return (
     <div>
-      <PageHeader title="Gyms & equipment" description="Add your gyms, and keep each one's equipment list up to date.">
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-muted">{usage.text}</span>
-          <Button onClick={() => setGymDialog({ type: "save" })} disabled={usage.isFull}>Add gym</Button>
-        </div>
+      <PageHeader title="Gyms" description={`${usage.text}. Choose one to edit its details and equipment.`}>
+        <Button onClick={() => navigate("/staff/gyms/new")} disabled={usage.isFull}>Add gym</Button>
       </PageHeader>
+      {usage.isFull && <GymLimitNote maxGyms={maxGyms} />}
 
-      {usage.isFull && (
-        <p className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4">
-          You've reached your plan's limit. {current.plan_name} allows {current.max_gyms} open at a time. To add or reopen one, close another or contact Vigor to change plans.
-        </p>
-      )}
-
-      {gyms.length === 0 && <p className="text-muted">Your municipality has no gyms yet.</p>}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        {gyms.map((gym) => (
-          <Card key={gym.gym_id} className="min-w-0">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-primary">{gym.gym_name}</h2>
-                <p className="text-sm text-muted">{gym.address}{!gym.is_active && " · Closed"}</p>
-              </div>
-              <div className="flex gap-4">
-                <RowAction onClick={() => setGymDialog({ type: "save", gym })} aria-label={`Edit ${gym.gym_name}`}>Edit</RowAction>
-                <RowAction
-                  danger={Boolean(gym.is_active)} disabled={!gym.is_active && usage.isFull}
-                  onClick={() => setGymDialog({ type: "status", gym })}
-                  aria-label={`${gym.is_active ? "Close" : "Reopen"} ${gym.gym_name}`}
-                >
-                  {gym.is_active ? "Close" : "Reopen"}
-                </RowAction>
-              </div>
-            </div>
-            <Table headers={["Equipment", "Quantity", "Condition", "Actions"]} empty="No equipment listed yet.">
-              {gym.inventory.map((item) => (
-                <tr key={item.equipment_type_id}>
-                  <td className="font-medium">{item.equipment_name}</td>
-                  <td>{item.quantity}</td>
-                  <td><StatusBadge status={item.condition_status} /></td>
-                  <td>
-                    <div className="flex gap-4">
-                      <RowAction onClick={() => setEditing({ gym, item })}>Edit</RowAction>
-                      <RowAction danger onClick={() => setRemoving({ gym, item })}>Remove</RowAction>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-            {availableTypes(gym, equipmentTypes).length > 0 && (
-              <div className="mt-2"><RowAction onClick={() => setEditing({ gym })}>Add equipment</RowAction></div>
-            )}
-          </Card>
-        ))}
-      </div>
-
-      {gymDialog?.type === "save" && (
-        <GymDialog entity={entity} gym={gymDialog.gym} gyms={gyms} onSaved={reload} onClose={() => setGymDialog(null)} />
-      )}
-      {gymDialog?.type === "status" && (
-        <GymStatusDialog gym={gymDialog.gym} onSaved={reload} onClose={() => setGymDialog(null)} />
-      )}
-      {editing && (
-        <FormDialog
-          title={editing.item ? `${editing.item.equipment_name} at ${editing.gym.gym_name}` : `Add equipment to ${editing.gym.gym_name}`}
-          submitLabel={editing.item ? "Save changes" : "Add equipment"}
-          onSubmit={saveItem} onClose={() => setEditing(null)}
-        >
-          {!editing.item && (
-            <Select
-              label="Equipment" name="equipment_type_id"
-              options={availableTypes(editing.gym, equipmentTypes).map((type) => ({
-                value: String(type.equipment_type_id), label: type.equipment_name,
-              }))}
-            />
-          )}
-          <Input label="Quantity" name="quantity" type="number" min="0" step="1" defaultValue={editing.item?.quantity ?? 1} required />
-          <Select label="Condition" name="condition_status" defaultValue={editing.item?.condition_status ?? "Good"} options={CONDITIONS} />
-        </FormDialog>
-      )}
-      {removing && (
-        <FormDialog
-          title={`Remove ${removing.item.equipment_name}?`} submitLabel="Remove equipment" danger
-          onSubmit={removeItem} onClose={() => setRemoving(null)}
-        >
-          <p className="text-sm text-muted">
-            It will no longer be listed at {removing.gym.gym_name}. If it's only broken, change its condition to Needs Repair instead.
-          </p>
-        </FormDialog>
+      {gyms.length === 0 ? <Card><p className="text-muted">You haven't added a gym yet.</p></Card> : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+          {sorted.map((gym) => {
+            const open = requests.filter((request) => request.gym_id === gym.gym_id && isOpen(request)).length;
+            return (
+              <li key={gym.gym_id}>
+                <Link to={`/staff/gyms/${gym.gym_id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-green-50">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="font-semibold text-primary">{gym.gym_name}</span>
+                      {!gym.is_active && <StatusBadge status="Closed" />}
+                    </span>
+                    <span className="block text-sm text-muted">{gym.address}</span>
+                    <span className="mt-1 flex flex-wrap gap-x-4 text-sm">
+                      <span>{count(gym.inventory.length, "equipment type")}</span>
+                      {open > 0 && <span className="font-medium">{count(open, "open request")}</span>}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

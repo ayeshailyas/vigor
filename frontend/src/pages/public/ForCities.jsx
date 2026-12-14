@@ -13,7 +13,7 @@ import { gymLimit } from "../../utils/plans";
 import { usePageTitle } from "../../utils/usePageTitle";
 
 const benefits = [
-  { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your employees track each repair until it's done." },
+  { icon: Wrench, title: "Fix problems faster", text: "Residents report broken equipment, and your staff track each repair until it's done." },
   { icon: ClipboardList, title: "Know what you have", text: "Keep one list of the equipment at every gym and what condition it's in." },
   { icon: CreditCard, title: "Free for residents", text: "Your city pays one monthly price. Residents never pay to use Vigor." },
 ];
@@ -79,7 +79,7 @@ export default function ForCities() {
       <section className="border-t border-border bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
           <h2 className="text-3xl font-bold text-primary">City plans</h2>
-          <p className="mt-2 text-muted">Send a request and we'll set up your city and your employees' accounts.</p>
+          <p className="mt-2 text-muted">Send a request and we'll set up your city and your staff's accounts.</p>
 
           <div role="status">
             {sent && (
@@ -115,7 +115,7 @@ export default function ForCities() {
 
           <p className="mt-8 text-sm text-muted">
             Have questions first? <a href={`mailto:${siteInfo.email}`} className="font-semibold text-primary underline">Email us</a>.
-            {" "}City already on Vigor? <Link to="/login" className="font-semibold text-primary underline">Employee log in</Link>.
+            {" "}City already on Vigor? <Link to="/login" className="font-semibold text-primary underline">Staff log in</Link>.
           </p>
         </div>
       </section>

@@ -4,7 +4,8 @@ import Button from "../Button";
 import RowAction from "../dashboard/RowAction";
 import StatusBadge from "../dashboard/StatusBadge";
 import TextArea from "../dashboard/TextArea";
-import { formatDate, isOpen } from "../../utils/format";
+import RequestHistory from "./RequestHistory";
+import { equipmentName, isOpen } from "../../utils/format";
 
 function UpdateForm({ onSave, onClose }) {
   const [busy, setBusy] = useState(false);
@@ -44,46 +45,12 @@ function UpdateForm({ onSave, onClose }) {
   );
 }
 
-const roles = { Reporter: " (reporter)", Staff: " (city staff)" };
-
-function History({ request, isOwn }) {
-  const reporter = isOwn ? "You" : request.reporter_name;
-
-  function author(update) {
-    if (update.author_role === "Reporter") return isOwn ? "You" : `${reporter}${roles.Reporter}`;
-    return `${update.author_name}${roles[update.author_role] ?? ""}`;
-  }
-
-  return (
-    <ol aria-label="History" className="grid min-w-0 content-start gap-3 border-l-2 border-border pl-4 text-sm">
-      <li>
-        <p className="font-medium">Reported</p>
-        <p className="text-xs text-muted">
-          {reporter} · {formatDate(request.submitted_at)}
-        </p>
-      </li>
-      {request.updates.map((update) => (
-        <li key={update.update_id}>
-          <p className="font-medium">
-            {update.previous_status === update.new_status
-              ? "Update"
-              : <>Changed to <StatusBadge status={update.new_status} /></>}
-          </p>
-          {/* A cancellation's note only says that it was cancelled. */}
-          {update.status_notes && update.new_status !== "Cancelled" && <p className="mt-0.5 wrap-anywhere">{update.status_notes}</p>}
-          <p className="text-xs text-muted">{author(update)} · {formatDate(update.created_at)}</p>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 // One maintenance request with its history, which sits beside it on wide screens. While
 // it's open, members can add updates and whoever reported it can cancel it.
 // `showGym` names the gym, for lists of requests from different gyms.
 export default function RequestCard({ request, isOwn, canUpdate, showGym, onUpdate, onCancel }) {
   const [updating, setUpdating] = useState(false);
-  const equipment = request.equipment_name ?? "Something else at this gym";
+  const equipment = equipmentName(request);
   const highlight = isOwn && !showGym;
 
   return (
@@ -100,7 +67,7 @@ export default function RequestCard({ request, isOwn, canUpdate, showGym, onUpda
         <p className="mt-1 text-sm wrap-anywhere">{request.description}</p>
       </div>
 
-      <History request={request} isOwn={isOwn} />
+      <RequestHistory request={request} isOwn={isOwn} />
 
       {isOpen(request) && (canUpdate || isOwn) && (
         <div className="border-t border-border pt-3 md:col-span-2">

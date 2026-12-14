@@ -15,6 +15,9 @@ const styles = {
   New: info,
   Approved: good,
   Declined: neutral,
+  // Gyms
+  Open: good,
+  Closed: neutral,
   // Subscriptions
   Active: good,
   Suspended: bad,

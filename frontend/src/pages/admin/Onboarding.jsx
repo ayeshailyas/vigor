@@ -219,7 +219,7 @@ export default function Onboarding() {
 
       <section className="mb-10">
         <SectionHeading title="Setting up" count={settingUp.length}>
-          Employees can only use their dashboard once the subscription is active. Vigor doesn't send email, so contact the city yourself.
+          Staff can only use their dashboard once the subscription is active. Vigor doesn't send email, so contact the city yourself.
         </SectionHeading>
         {settingUp.length === 0 && <Card><p className="text-muted">No cities are being set up right now.</p></Card>}
         <div className="grid gap-4">
