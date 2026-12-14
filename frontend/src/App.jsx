@@ -13,6 +13,7 @@ import Gyms from "./pages/public/Gyms";
 import GymDetails from "./pages/public/GymDetails";
 import CheckIn from "./pages/public/CheckIn";
 import ForCities from "./pages/public/ForCities";
+import NotFound from "./pages/public/NotFound";
 
 import Dashboard from "./pages/admin/Dashboard";
 import Onboarding from "./pages/admin/Onboarding";
@@ -73,6 +74,9 @@ function App() {
                     <Route path="settings" element={<Settings />} />
                   </Route>
                 </Route>
+
+                {/* Any other address */}
+                <Route path="*" element={<NotFound />} />
               </Route>
 
               {/* Admin dashboard, admins only */}
@@ -105,9 +109,6 @@ function App() {
                   <Route path="team" element={<StaffTeam />} />
                 </Route>
               </Route>
-
-              {/* Fallback */}
-              <Route path="*" element={<h1>404 - Page Not Found</h1>} />
 
             </Route>
           </Routes>
